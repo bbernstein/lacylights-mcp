@@ -1,0 +1,3012 @@
+# LacyLights GraphQL Schema
+# This is the primary schema for the LacyLights backend
+
+# =============================================================================
+# ENUMS
+# =============================================================================
+
+enum FixtureType {
+  LED_PAR
+  MOVING_HEAD
+  STROBE
+  DIMMER
+  OTHER
+}
+
+enum ChannelType {
+  INTENSITY
+  RED
+  GREEN
+  BLUE
+  WHITE
+  AMBER
+  UV
+  CYAN
+  MAGENTA
+  YELLOW
+  LIME
+  INDIGO
+  COLD_WHITE
+  WARM_WHITE
+  COLOR_TEMPERATURE
+  HUE
+  SATURATION
+  PAN
+  TILT
+  ZOOM
+  FOCUS
+  IRIS
+  GOBO
+  COLOR_WHEEL
+  EFFECT
+  SPEED
+  STROBE
+  MACRO
+  OTHER
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum ProjectRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum EasingType {
+  LINEAR
+  EASE_IN_OUT_CUBIC
+  EASE_IN_OUT_SINE
+  EASE_OUT_EXPONENTIAL
+  BEZIER
+  S_CURVE
+}
+
+"""
+Where a fixture definition came from. When several definitions share a
+manufacturer and model, the configured source precedence decides which one
+is preferred.
+"""
+enum FixtureSource {
+  "Shipped with LacyLights"
+  BUILTIN
+  "Imported from the Open Fixture Library"
+  OFL
+  "Imported from a user-supplied GDTF file"
+  GDTF
+  "Imported from a user-supplied Eos fixture library (reserved)"
+  EOS
+  "Created or edited by a user"
+  USER
+  "Synthesized from an Eos ASCII show file personality"
+  SYNTHESIZED
+}
+
+"""
+Determines how a channel behaves during look transitions.
+FADE - Interpolate smoothly between values (default for intensity, colors)
+SNAP - Jump to target value at start of transition (for gobos, macros, effects)
+SNAP_END - Jump to target value at end of transition
+"""
+enum FadeBehavior {
+  FADE
+  SNAP
+  SNAP_END
+}
+
+enum LookSortField {
+  NAME
+  CREATED_AT
+  UPDATED_AT
+}
+
+enum DifferenceType {
+  VALUES_CHANGED
+  ONLY_IN_LOOK1
+  ONLY_IN_LOOK2
+}
+
+enum WiFiSecurityType {
+  OPEN
+  WEP
+  WPA_PSK
+  WPA_EAP
+  WPA3_PSK
+  WPA3_EAP
+  OWE
+}
+
+"""
+Phases of the OFL import process
+"""
+enum OFLImportPhase {
+  IDLE
+  DOWNLOADING
+  EXTRACTING
+  PARSING
+  IMPORTING
+  COMPLETE
+  FAILED
+  CANCELLED
+}
+
+"""
+Type of fixture change detected during OFL update check
+"""
+enum OFLFixtureChangeType {
+  NEW
+  UPDATED
+  UNCHANGED
+}
+
+enum ImportMode {
+  CREATE
+  MERGE
+}
+
+# =============================================================================
+# UNDO/REDO ENUMS
+# =============================================================================
+
+"""
+Type of operation recorded for undo/redo.
+"""
+enum OperationType {
+  CREATE
+  UPDATE
+  DELETE
+  BULK
+}
+
+"""
+Type of entity being operated on.
+"""
+enum UndoEntityType {
+  Look
+  FixtureInstance
+  Cue
+  CueList
+  LookBoard
+  LookBoardButton
+  Effect
+  Project
+  CuePlayback
+}
+
+enum FixtureConflictStrategy {
+  SKIP
+  REPLACE
+  ERROR
+}
+
+enum CueListDataChangeType {
+  CUE_ADDED
+  CUE_UPDATED
+  CUE_REMOVED
+  CUE_REORDERED
+  CUE_LIST_METADATA_CHANGED
+  LOOK_NAME_CHANGED
+}
+
+"""
+Type of entity change for real-time updates.
+CREATED - Entity was created
+UPDATED - Entity was modified
+DELETED - Entity was deleted
+"""
+enum EntityDataChangeType {
+  CREATED
+  UPDATED
+  DELETED
+}
+
+# =============================================================================
+# EFFECT ENUMS
+# =============================================================================
+
+"""
+Type of effect, determining its calculation behavior.
+WAVEFORM - LFO-based continuous modulation using waveforms
+CROSSFADE - Interpolates between channel states over time
+STATIC - Sets channels to fixed values without modulation
+MASTER - Multiplier effect for intensity scaling (grand master)
+"""
+enum EffectType {
+  WAVEFORM
+  CROSSFADE
+  STATIC
+  MASTER
+}
+
+"""
+Priority band determines effect processing order.
+Effects in higher bands (SYSTEM) override effects in lower bands (BASE).
+"""
+enum PriorityBand {
+  BASE
+  USER
+  CUE
+  SYSTEM
+}
+
+"""
+How an effect behaves when a cue change occurs.
+FADE_OUT - Effect fades out when cue changes
+PERSIST - Effect persists across cue changes
+SNAP_OFF - Effect immediately stops when cue changes
+CROSSFADE_PARAMS - Effect parameters crossfade to new values
+"""
+enum TransitionBehavior {
+  FADE_OUT
+  PERSIST
+  SNAP_OFF
+  CROSSFADE_PARAMS
+}
+
+"""
+Waveform type for LFO-based effects.
+"""
+enum WaveformType {
+  SINE
+  COSINE
+  SQUARE
+  SAWTOOTH
+  TRIANGLE
+  RANDOM
+}
+
+"""
+How multiple effects combine their values.
+OVERRIDE - Higher priority effect completely replaces lower
+ADDITIVE - Effects add their values together
+MULTIPLY - Effects multiply their values together
+"""
+enum CompositionMode {
+  OVERRIDE
+  ADDITIVE
+  MULTIPLY
+}
+
+# =============================================================================
+# AUTHENTICATION ENUMS
+# =============================================================================
+
+"""
+OAuth provider type for authentication.
+"""
+enum OAuthProvider {
+  APPLE
+}
+
+"""
+Type of verification token.
+"""
+enum VerificationTokenType {
+  EMAIL_VERIFY
+  PHONE_VERIFY
+  PASSWORD_RESET
+}
+
+"""
+Default role for device-authenticated users.
+"""
+enum DeviceRole {
+  PLAYER
+  OPERATOR
+  DESIGNER
+}
+
+"""
+Status of a device in the authentication system.
+"""
+enum DeviceStatus {
+  "Device is registered but not yet approved"
+  PENDING
+  "Device is approved and can access the system"
+  APPROVED
+  "Device access has been revoked"
+  REVOKED
+}
+
+"""
+Permission level for device-based authentication.
+"""
+enum DevicePermissions {
+  "Can only view data, no modifications"
+  READ_ONLY
+  "Can control lights and make operational changes"
+  OPERATOR
+  "Full access including device management"
+  ADMIN
+}
+
+enum GroupMemberRole {
+  MEMBER
+  GROUP_ADMIN
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+# =============================================================================
+# AUTHENTICATION TYPES
+# =============================================================================
+
+"""
+Authentication result returned after login or registration.
+"""
+type AuthPayload {
+  "The authenticated user"
+  user: User!
+  "JWT access token for API requests"
+  accessToken: String!
+  "JWT refresh token for obtaining new access tokens"
+  refreshToken: String!
+  "When the access token expires"
+  expiresAt: String!
+}
+
+"""
+Extended user information for authenticated context.
+"""
+type AuthUser {
+  id: ID!
+  email: String!
+  name: String
+  phone: String
+  role: UserRole!
+  emailVerified: Boolean!
+  phoneVerified: Boolean!
+  isActive: Boolean!
+  lastLoginAt: String
+  createdAt: String!
+  updatedAt: String!
+  "User's permission groups"
+  groups: [UserGroup!]!
+  "Effective permissions from role and groups"
+  permissions: [String!]!
+}
+
+"""
+User group for permission management and multi-tenant project ownership.
+"""
+type UserGroup {
+  id: ID!
+  name: String!
+  description: String
+  "JSON array of permission strings"
+  permissions: [String!]!
+  "Number of members in this group"
+  memberCount: Int!
+  "Whether this is a personal group auto-created for a user"
+  isPersonal: Boolean!
+  "Members of this group"
+  members: [GroupMember!]!
+  "Projects owned by this group"
+  projects: [Project!]!
+  "Devices assigned to this group"
+  devices: [Device!]!
+  createdAt: String!
+  updatedAt: String!
+}
+
+"""
+A member of a group with their role.
+"""
+type GroupMember {
+  id: ID!
+  user: User!
+  role: GroupMemberRole!
+  joinedAt: String!
+}
+
+"""
+An invitation to join a group.
+"""
+type GroupInvitation {
+  id: ID!
+  group: UserGroup!
+  email: String!
+  invitedBy: User!
+  role: GroupMemberRole!
+  status: InvitationStatus!
+  expiresAt: String!
+  createdAt: String!
+}
+
+"""
+User session information.
+"""
+type Session {
+  id: ID!
+  userId: ID!
+  "Device associated with this session (if device auth)"
+  deviceId: ID
+  device: Device
+  ipAddress: String
+  userAgent: String
+  expiresAt: String!
+  lastActivityAt: String!
+  createdAt: String!
+}
+
+"""
+Pre-authorized device for device-based authentication.
+"""
+type Device {
+  id: ID!
+  name: String!
+  "Device fingerprint. Masked as '********' unless the caller is a system admin or this device itself."
+  fingerprint: String!
+  "Current status of the device"
+  status: DeviceStatus!
+  "Permission level for this device"
+  permissions: DevicePermissions!
+  "Whether this device is authorized (convenience field, equivalent to status == APPROVED)"
+  isAuthorized: Boolean!
+  "Default user to authenticate as when device connects"
+  defaultUser: User
+  "Default role when no user is specified"
+  defaultRole: DeviceRole!
+  lastSeenAt: String
+  lastIPAddress: String
+  createdAt: String!
+  updatedAt: String!
+  "When the device was approved"
+  approvedAt: String
+  "User who approved this device"
+  approvedBy: User
+  "Groups this device belongs to"
+  groups: [UserGroup!]!
+}
+
+"""
+Result of checking device authorization status.
+"""
+type DeviceAuthStatus {
+  "Whether the device is known and authorized"
+  isAuthorized: Boolean!
+  "Whether the device is known but not yet authorized"
+  isPending: Boolean!
+  "The device record if it exists"
+  device: Device
+  "Default user for auto-login (if authorized)"
+  defaultUser: User
+}
+
+"""
+Result of checking a device's status by fingerprint.
+Used by clients to determine if they need to register.
+"""
+type DeviceCheckResult {
+  "Current status of the device (PENDING, APPROVED, or REVOKED). Unregistered devices return PENDING status."
+  status: DeviceStatus!
+  "The device record if it exists"
+  device: Device
+  "Human-readable message about the device status"
+  message: String
+}
+
+"""
+Result of registering a new device.
+"""
+type DeviceRegistrationResult {
+  "Whether the registration was successful"
+  success: Boolean!
+  "The registered device (null if registration failed)"
+  device: Device
+  "Human-readable message about the result"
+  message: String!
+}
+
+"""
+Global authentication settings.
+"""
+type AuthSettings {
+  "Whether authentication is enabled"
+  authEnabled: Boolean!
+  "Allowed authentication methods"
+  allowedMethods: [String!]!
+  "Whether device authentication is enabled"
+  deviceAuthEnabled: Boolean!
+  "Session duration in hours"
+  sessionDurationHours: Int!
+  "Minimum password length"
+  passwordMinLength: Int!
+  "Whether email verification is required"
+  requireEmailVerification: Boolean!
+}
+
+"""
+Device authorization code for pre-authorizing devices.
+"""
+type DeviceAuthCode {
+  "The authorization code (6 digits)"
+  code: String!
+  "When the code expires"
+  expiresAt: String!
+  "Device ID this code is for"
+  deviceId: ID!
+}
+
+"Payload for cue list data change notifications"
+type CueListDataChangedPayload {
+  cueListId: ID!
+  changeType: CueListDataChangeType!
+  "Affected cue IDs (for cue changes)"
+  affectedCueIds: [ID!]
+  "Affected look ID (for look name changes)"
+  affectedLookId: ID
+  "New look name if this is a LOOK_NAME_CHANGED event"
+  newLookName: String
+  "Timestamp of the change"
+  timestamp: String!
+}
+
+"Payload for look data change notifications (used for undo/redo real-time updates)"
+type LookDataChangedPayload {
+  lookId: ID!
+  projectId: ID!
+  changeType: EntityDataChangeType!
+  "Timestamp of the change"
+  timestamp: String!
+}
+
+"Payload for fixture data change notifications (used for undo/redo real-time updates)"
+type FixtureDataChangedPayload {
+  "The affected fixture IDs"
+  fixtureIds: [ID!]!
+  "The project containing the fixtures"
+  projectId: ID!
+  "Type of change that occurred"
+  changeType: EntityDataChangeType!
+  "Timestamp of the change"
+  timestamp: String!
+}
+
+"Payload for look board data change notifications (used for undo/redo real-time updates)"
+type LookBoardDataChangedPayload {
+  lookBoardId: ID!
+  projectId: ID!
+  changeType: EntityDataChangeType!
+  "Affected button IDs (for button-specific changes)"
+  affectedButtonIds: [ID!]
+  "Timestamp of the change"
+  timestamp: String!
+}
+
+# =============================================================================
+# CORE TYPES
+# =============================================================================
+
+type Project {
+  id: ID!
+  name: String!
+  description: String
+  fixtureCount: Int!
+  lookCount: Int!
+  cueListCount: Int!
+  "The group that owns this project (null for auth-off legacy projects)"
+  group: UserGroup
+  "The group ID that owns this project"
+  groupId: ID
+  createdAt: String!
+  updatedAt: String!
+  deletedAt: String  # Soft delete timestamp - null means not deleted
+  fixtures: [FixtureInstance!]!
+  looks: [Look!]!
+  cueLists: [CueList!]!
+  lookBoards: [LookBoard!]!
+  users: [ProjectUser!]!
+
+  # 2D Layout Canvas Configuration (for fixture layout editor)
+  layoutCanvasWidth: Int!
+  layoutCanvasHeight: Int!
+}
+
+type FixtureDefinition {
+  id: ID!
+  refId: String!
+  manufacturer: String!
+  model: String!
+  type: FixtureType!
+  channels: [ChannelDefinition!]!
+  modes: [FixtureMode!]!
+  isBuiltIn: Boolean!
+  "Where this definition came from"
+  source: FixtureSource!
+  "Identifier within the source (OFL key, GDTF FixtureTypeID, ...)"
+  sourceId: String
+  "Version of the source library or file when imported"
+  sourceVersion: String
+  createdAt: String!
+}
+
+type FixtureMode {
+  id: ID!
+  name: String!
+  shortName: String
+  channelCount: Int!
+  channels: [ModeChannel!]!
+}
+
+type ModeChannel {
+  id: ID!
+  offset: Int!
+  channel: ChannelDefinition!
+}
+
+type ChannelDefinition {
+  id: ID!
+  name: String!
+  type: ChannelType!
+  offset: Int!
+  minValue: Int!
+  maxValue: Int!
+  defaultValue: Int!
+  fadeBehavior: FadeBehavior!
+  isDiscrete: Boolean!
+}
+
+type FixtureInstance {
+  id: ID!
+  refId: String!
+  name: String!
+  description: String
+
+  # Fixture Definition Info (flattened)
+  definitionId: ID!
+  manufacturer: String!
+  model: String!
+  type: FixtureType!
+
+  # Mode Info (flattened)
+  modeName: String!
+  channelCount: Int!
+  channels: [InstanceChannel!]!
+
+  # DMX Configuration
+  project: Project!
+  universe: Int!
+  startChannel: Int!
+  tags: [String!]!
+  projectOrder: Int
+
+  # 2D Layout Position.
+  # These fields are exposed in query responses as pixel coordinates
+  # (0 to project canvasWidth/Height). During the migration period,
+  # stored values may still be in normalized 0-1 coordinates, but are
+  # transparently converted to pixels in API responses for backward
+  # compatibility. New values should always be provided in pixels.
+  layoutX: Float
+  layoutY: Float
+  layoutRotation: Float
+
+  createdAt: String!
+}
+
+type InstanceChannel {
+  id: ID!
+  offset: Int!
+  name: String!
+  type: ChannelType!
+  minValue: Int!
+  maxValue: Int!
+  defaultValue: Int!
+  fadeBehavior: FadeBehavior!
+  isDiscrete: Boolean!
+}
+
+type Look {
+  id: ID!
+  refId: String!
+  name: String!
+  description: String
+  project: Project!
+  fixtureValues: [FixtureValue!]!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type ChannelValue {
+  offset: Int!
+  value: Int!
+}
+
+type FixtureValue {
+  id: ID!
+  fixture: FixtureInstance!
+  channels: [ChannelValue!]!
+  lookOrder: Int
+}
+
+type LookBoard {
+  id: ID!
+  refId: String!
+  name: String!
+  description: String
+  project: Project!
+  defaultFadeTime: Float!
+  gridSize: Int
+  canvasWidth: Int!
+  canvasHeight: Int!
+  buttons: [LookBoardButton!]!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type LookBoardButton {
+  id: ID!
+  lookBoard: LookBoard!
+  look: Look!
+  layoutX: Int!
+  layoutY: Int!
+  width: Int
+  height: Int
+  color: String
+  label: String
+  createdAt: String!
+  updatedAt: String!
+}
+
+type FixtureGroup {
+  id: ID!
+  refId: String!
+  name: String!
+  description: String
+  eosNumber: Int
+  projectOrder: Int
+  project: Project!
+  fixtures: [FixtureInstance!]!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type CueList {
+  id: ID!
+  name: String!
+  description: String
+  loop: Boolean!
+  project: Project!
+  cues: [Cue!]!
+  cueCount: Int!
+  totalDuration: Float!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type Cue {
+  id: ID!
+  name: String!
+  cueNumber: Float!
+  look: Look!
+  cueList: CueList!
+  fadeInTime: Float!
+  fadeOutTime: Float!
+  followTime: Float
+  easingType: EasingType
+  notes: String
+  "When true, this cue is skipped during playback but remains visible in the UI"
+  skip: Boolean!
+  "Effects associated with this cue"
+  effects: [CueEffect!]!
+}
+
+type CueListPlaybackStatus {
+  cueListId: ID!
+  currentCueIndex: Int
+  "True when a look's values are currently active on DMX fixtures (stays true after fade completes until stopped)"
+  isPlaying: Boolean!
+  "True when the cue list is paused (look activated outside cue context, cue index preserved)"
+  isPaused: Boolean!
+  "True when a fade-in transition is in progress"
+  isFading: Boolean!
+  currentCue: Cue
+  nextCue: Cue
+  previousCue: Cue
+  fadeProgress: Float
+  lastUpdated: String!
+}
+
+"Global playback status - returns which cue list is currently playing or paused (if any)"
+type GlobalPlaybackStatus {
+  "True if any cue list is currently playing"
+  isPlaying: Boolean!
+  "True if a cue list is paused (look activated outside cue context)"
+  isPaused: Boolean!
+  "True if a fade transition is in progress"
+  isFading: Boolean!
+  "ID of the currently playing cue list (null if not playing)"
+  cueListId: ID
+  "Name of the currently playing cue list (null if not playing)"
+  cueListName: String
+  "Current cue index in the playing cue list (null if not playing)"
+  currentCueIndex: Int
+  "Total number of cues in the playing cue list (null if not playing)"
+  cueCount: Int
+  "Name of the currently playing cue (null if not playing)"
+  currentCueName: String
+  "Fade progress percentage (0-100)"
+  fadeProgress: Float
+  lastUpdated: String!
+}
+
+# =============================================================================
+# EFFECT TYPES
+# =============================================================================
+
+"""
+Effect definition for DMX modulation.
+Effects can be waveform-based (LFO), crossfades, static values, or master faders.
+"""
+type Effect {
+  id: ID!
+  name: String!
+  description: String
+  projectId: ID!
+
+  effectType: EffectType!
+  priorityBand: PriorityBand!
+  prioritySub: Int!
+  compositionMode: CompositionMode!
+  onCueChange: TransitionBehavior!
+  fadeDuration: Float
+
+  "Waveform type for WAVEFORM effects"
+  waveform: WaveformType
+  "Frequency in Hz"
+  frequency: Float!
+  "Amplitude as percentage (0-100)"
+  amplitude: Float!
+  "Offset/baseline as percentage (0-100)"
+  offset: Float!
+  "Phase offset in degrees (0-360)"
+  phaseOffset: Float!
+
+  "Master value for MASTER effects (0.0-1.0)"
+  masterValue: Float
+
+  fixtures: [EffectFixture!]!
+
+  createdAt: String!
+  updatedAt: String!
+}
+
+"""
+Links an effect to a fixture with per-fixture settings.
+"""
+type EffectFixture {
+  id: ID!
+  effectId: ID!
+  fixtureId: ID!
+  fixture: FixtureInstance
+  "Per-fixture phase offset in degrees"
+  phaseOffset: Float
+  "Per-fixture amplitude multiplier"
+  amplitudeScale: Float
+  "Order of this fixture in the effect"
+  effectOrder: Int
+  channels: [EffectChannel!]!
+}
+
+"""
+Per-channel overrides within an EffectFixture.
+"""
+type EffectChannel {
+  id: ID!
+  effectFixtureId: ID!
+  "Channel offset from fixture start address"
+  channelOffset: Int
+  "Channel type (INTENSITY, RED, etc.)"
+  channelType: String
+  "Per-channel amplitude multiplier (used when minValue/maxValue not set)"
+  amplitudeScale: Float
+  "Per-channel frequency multiplier"
+  frequencyScale: Float
+  "Minimum value for oscillation (0-100%). When set with maxValue, defines oscillation range."
+  minValue: Float
+  "Maximum value for oscillation (0-100%). When set with minValue, defines oscillation range."
+  maxValue: Float
+}
+
+"""
+Links an effect to a cue with runtime parameters.
+"""
+type CueEffect {
+  id: ID!
+  cueId: ID!
+  effectId: ID!
+  effect: Effect
+  "Intensity override (0-100)"
+  intensity: Float!
+  "Speed/frequency multiplier"
+  speed: Float!
+  "Override effect's default cue change behavior"
+  onCueChange: TransitionBehavior
+}
+
+"""
+Status of an active effect at runtime.
+"""
+type ActiveEffectStatus {
+  effectId: ID!
+  effectName: String!
+  effectType: EffectType!
+  "Current intensity (0-100)"
+  intensity: Float!
+  "Current phase for waveforms (0-360)"
+  phase: Float!
+  "Whether the effect has completed"
+  isComplete: Boolean!
+  startTime: String!
+}
+
+"""
+Status of the modulator engine.
+"""
+type ModulatorStatus {
+  isRunning: Boolean!
+  updateRateHz: Int!
+  activeEffectCount: Int!
+  activeEffects: [ActiveEffectStatus!]!
+  isBlackoutActive: Boolean!
+  blackoutIntensity: Float!
+  grandMasterValue: Float!
+  "Whether there's an active crossfade transition"
+  hasActiveTransition: Boolean!
+  "Progress of the active transition (0-100)"
+  transitionProgress: Float!
+}
+
+type User {
+  id: ID!
+  email: String!
+  name: String
+  role: UserRole!
+  createdAt: String!
+}
+
+type ProjectUser {
+  id: ID!
+  user: User!
+  project: Project!
+  role: ProjectRole!
+  joinedAt: String!
+}
+
+type PreviewSession {
+  id: ID!
+  project: Project!
+  user: User!
+  isActive: Boolean!
+  createdAt: String!
+  dmxOutput: [UniverseOutput!]!
+}
+
+type UniverseOutput {
+  universe: Int!
+  channels: [Int!]!
+}
+
+type Setting {
+  id: ID!
+  key: String!
+  value: String!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type SystemInfo {
+  artnetBroadcastAddress: String!
+  artnetEnabled: Boolean!
+  fadeUpdateRateHz: Int!
+}
+
+type ArtNetStatus {
+  enabled: Boolean!
+  broadcastAddress: String!
+}
+
+# =============================================================================
+# PAGINATION TYPES
+# =============================================================================
+
+type PaginationInfo {
+  total: Int!
+  page: Int!
+  perPage: Int!
+  totalPages: Int!
+  hasMore: Boolean!
+}
+
+type CueListSummary {
+  id: ID!
+  name: String!
+  description: String
+  cueCount: Int!
+  totalDuration: Float!
+  loop: Boolean!
+  createdAt: String!
+}
+
+"""
+A cue with its associated look information for the copy modal.
+"""
+type CueWithLookInfo {
+  cueId: ID!
+  cueNumber: Float!
+  cueName: String!
+  lookId: ID!
+  lookName: String!
+  """Other cue numbers that use the same look (excluding this cue)"""
+  otherCueNumbers: [Float!]!
+}
+
+"""
+Response for the cuesWithLookInfo query.
+"""
+type CuesWithLookInfoResponse {
+  """Cues sorted by cue number"""
+  cues: [CueWithLookInfo!]!
+  """Looks in the project that are not used by any cue in this cue list"""
+  orphanLooks: [LookSummary!]!
+}
+
+type CuePage {
+  cues: [Cue!]!
+  pagination: PaginationInfo!
+}
+
+type LookSummary {
+  id: ID!
+  name: String!
+  description: String
+  fixtureCount: Int!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type LookPage {
+  looks: [LookSummary!]!
+  pagination: PaginationInfo!
+}
+
+type LookFixtureSummary {
+  fixtureId: ID!
+  fixtureName: String!
+  fixtureType: FixtureType!
+}
+
+type FixtureInstancePage {
+  fixtures: [FixtureInstance!]!
+  pagination: PaginationInfo!
+}
+
+# =============================================================================
+# RELATIONSHIP TYPES
+# =============================================================================
+
+type CueUsageSummary {
+  cueId: ID!
+  cueNumber: Float!
+  cueName: String!
+  cueListId: ID!
+  cueListName: String!
+}
+
+type FixtureUsage {
+  fixtureId: ID!
+  fixtureName: String!
+  looks: [LookSummary!]!
+  cues: [CueUsageSummary!]!
+}
+
+type LookUsage {
+  lookId: ID!
+  lookName: String!
+  cues: [CueUsageSummary!]!
+}
+
+type LookDifference {
+  fixtureId: ID!
+  fixtureName: String!
+  differenceType: DifferenceType!
+  look1Values: [Int!]
+  look2Values: [Int!]
+}
+
+type LookComparison {
+  look1: LookSummary!
+  look2: LookSummary!
+  differences: [LookDifference!]!
+  identicalFixtureCount: Int!
+  differentFixtureCount: Int!
+}
+
+# =============================================================================
+# DMX CHANNEL ASSIGNMENT TYPES
+# =============================================================================
+
+type ChannelMapResult {
+  projectId: ID!
+  universes: [UniverseChannelMap!]!
+}
+
+type UniverseChannelMap {
+  universe: Int!
+  fixtures: [ChannelMapFixture!]!
+  channelUsage: [ChannelUsage]!
+  availableChannels: Int!
+  usedChannels: Int!
+}
+
+type ChannelMapFixture {
+  id: ID!
+  name: String!
+  type: FixtureType!
+  startChannel: Int!
+  endChannel: Int!
+  channelCount: Int!
+}
+
+type ChannelUsage {
+  fixtureId: ID!
+  fixtureName: String!
+  channelType: ChannelType!
+}
+
+type ChannelAssignmentSuggestion {
+  universe: Int!
+  assignments: [FixtureChannelAssignment!]!
+  totalChannelsNeeded: Int!
+  availableChannelsRemaining: Int!
+}
+
+type FixtureChannelAssignment {
+  fixtureName: String!
+  manufacturer: String!
+  model: String!
+  mode: String
+  startChannel: Int!
+  endChannel: Int!
+  channelCount: Int!
+  channelRange: String!
+}
+
+# =============================================================================
+# OFL (OPEN FIXTURE LIBRARY) TYPES
+# =============================================================================
+
+"""
+Real-time status of an OFL import operation
+"""
+type OFLImportStatus {
+  "Whether an import is currently in progress"
+  isImporting: Boolean!
+  "Current phase of the import"
+  phase: OFLImportPhase!
+  "Total number of fixtures to import"
+  totalFixtures: Int!
+  "Number of fixtures successfully imported"
+  importedCount: Int!
+  "Number of fixtures that failed to import"
+  failedCount: Int!
+  "Number of fixtures skipped (already exist)"
+  skippedCount: Int!
+  "Percentage complete (0-100)"
+  percentComplete: Float!
+  "Name of the current fixture being imported"
+  currentFixture: String
+  "Current manufacturer being processed"
+  currentManufacturer: String
+  "Estimated seconds remaining (null if unknown)"
+  estimatedSecondsRemaining: Int
+  "Error message if phase is FAILED"
+  errorMessage: String
+  "When the import started"
+  startedAt: String
+  "When the import completed (if done)"
+  completedAt: String
+  "OFL version/commit being imported"
+  oflVersion: String
+  "Whether using bundled data (offline) or fetched from GitHub"
+  usingBundledData: Boolean!
+}
+
+"""
+Information about a fixture that may need updating
+"""
+type OFLFixtureUpdate {
+  "Unique key (manufacturer/model)"
+  fixtureKey: String!
+  "Manufacturer name"
+  manufacturer: String!
+  "Model name"
+  model: String!
+  "Type of change"
+  changeType: OFLFixtureChangeType!
+  "Whether this fixture is currently in use by any project"
+  isInUse: Boolean!
+  "Number of instances using this definition"
+  instanceCount: Int!
+  "Current hash (null if new)"
+  currentHash: String
+  "New hash from OFL"
+  newHash: String!
+}
+
+"""
+Result of checking for OFL updates
+"""
+type OFLUpdateCheckResult {
+  "Total fixtures in current database"
+  currentFixtureCount: Int!
+  "Total fixtures in OFL source"
+  oflFixtureCount: Int!
+  "Number of new fixtures available"
+  newFixtureCount: Int!
+  "Number of changed fixtures"
+  changedFixtureCount: Int!
+  "Number of changed fixtures that are in use"
+  changedInUseCount: Int!
+  "Detailed list of fixture changes (limited)"
+  fixtureUpdates: [OFLFixtureUpdate!]!
+  "OFL version/commit being checked"
+  oflVersion: String!
+  "When this check was performed"
+  checkedAt: String!
+}
+
+"""
+Statistics about an OFL import
+"""
+type OFLImportStats {
+  totalProcessed: Int!
+  successfulImports: Int!
+  failedImports: Int!
+  skippedDuplicates: Int!
+  updatedFixtures: Int!
+  durationSeconds: Float!
+}
+
+"""
+Final result of an OFL import operation
+"""
+type OFLImportResult {
+  success: Boolean!
+  stats: OFLImportStats!
+  errorMessage: String
+  oflVersion: String!
+}
+
+# =============================================================================
+# UNDO/REDO TYPES
+# =============================================================================
+
+"""
+Represents a recorded operation in the undo/redo history.
+"""
+type Operation {
+  id: ID!
+  projectId: ID!
+  operationType: OperationType!
+  entityType: UndoEntityType!
+  entityId: ID!
+  description: String!
+  sequence: Int!
+  createdAt: String!
+  "JSON array of related entity IDs for bulk operations"
+  relatedIds: [ID!]
+}
+
+"""
+Summary view of an operation for history display.
+"""
+type OperationSummary {
+  id: ID!
+  description: String!
+  operationType: OperationType!
+  entityType: UndoEntityType!
+  sequence: Int!
+  createdAt: String!
+  "True if this operation is at the current position in history"
+  isCurrent: Boolean!
+}
+
+"""
+Result of an undo or redo operation.
+"""
+type UndoRedoResult {
+  success: Boolean!
+  operation: Operation
+  message: String
+  "ID of the entity that was restored"
+  restoredEntityId: ID
+}
+
+"""
+Current status of undo/redo for a project.
+"""
+type UndoRedoStatus {
+  projectId: ID!
+  canUndo: Boolean!
+  canRedo: Boolean!
+  currentSequence: Int!
+  totalOperations: Int!
+  "Description of what would be undone"
+  undoDescription: String
+  "Description of what would be redone"
+  redoDescription: String
+}
+
+"""
+Paginated operation history for a project.
+"""
+type OperationHistoryPage {
+  operations: [OperationSummary!]!
+  pagination: PaginationInfo!
+  currentSequence: Int!
+}
+
+# =============================================================================
+# VERSION MANAGEMENT TYPES
+# =============================================================================
+
+type RepositoryVersion {
+  repository: String!
+  installed: String!
+  latest: String!
+  updateAvailable: Boolean!
+}
+
+type SystemVersionInfo {
+  repositories: [RepositoryVersion!]!
+  lastChecked: String!
+  versionManagementSupported: Boolean!
+}
+
+type UpdateResult {
+  success: Boolean!
+  repository: String!
+  previousVersion: String!
+  newVersion: String!
+  message: String
+  error: String
+}
+
+"Server build information for version verification"
+type BuildInfo {
+  "Semantic version (e.g., v0.8.10)"
+  version: String!
+  "Git commit hash from which this build was made"
+  gitCommit: String!
+  "UTC timestamp when this build was created"
+  buildTime: String!
+}
+
+type NetworkInterfaceOption {
+  name: String!
+  address: String!
+  broadcast: String!
+  description: String!
+  interfaceType: String!
+}
+
+# =============================================================================
+# WIFI TYPES
+# =============================================================================
+
+enum WiFiMode {
+  CLIENT
+  AP
+  DISABLED
+  CONNECTING
+  STARTING_AP
+}
+
+type WiFiNetwork {
+  ssid: String!
+  signalStrength: Int!
+  frequency: String!
+  security: WiFiSecurityType!
+  inUse: Boolean!
+  saved: Boolean!
+}
+
+type APConfig {
+  ssid: String!
+  ipAddress: String!
+  channel: Int!
+  clientCount: Int!
+  timeoutMinutes: Int!
+  minutesRemaining: Int
+}
+
+type APClient {
+  macAddress: String!
+  ipAddress: String
+  hostname: String
+  connectedAt: String!
+}
+
+type WiFiStatus {
+  available: Boolean!
+  enabled: Boolean!
+  connected: Boolean!
+  ssid: String
+  signalStrength: Int
+  ipAddress: String
+  macAddress: String
+  frequency: String
+  mode: WiFiMode!
+  apConfig: APConfig
+  connectedClients: [APClient!]
+}
+
+type WiFiConnectionResult {
+  success: Boolean!
+  message: String
+  connected: Boolean!
+}
+
+type WiFiModeResult {
+  success: Boolean!
+  message: String
+  mode: WiFiMode!
+}
+
+# =============================================================================
+# EXPORT/IMPORT TYPES
+# =============================================================================
+
+type ExportResult {
+  projectId: String!
+  projectName: String!
+  jsonContent: String!
+  stats: ExportStats!
+}
+
+type ExportStats {
+  fixtureDefinitionsCount: Int!
+  fixtureInstancesCount: Int!
+  looksCount: Int!
+  cueListsCount: Int!
+  cuesCount: Int!
+  lookBoardsCount: Int!
+}
+
+type ImportResult {
+  projectId: String!
+  stats: ImportStats!
+  warnings: [String!]!
+}
+
+type ImportStats {
+  fixtureDefinitionsCreated: Int!
+  fixtureInstancesCreated: Int!
+  looksCreated: Int!
+  cueListsCreated: Int!
+  cuesCreated: Int!
+  lookBoardsCreated: Int!
+}
+
+# =============================================================================
+# QLC+ TYPES
+# =============================================================================
+
+type QLCExportResult {
+  projectName: String!
+  xmlContent: String!
+  fixtureCount: Int!
+  lookCount: Int!
+  cueListCount: Int!
+}
+
+type QLCImportResult {
+  project: Project!
+  originalFileName: String!
+  fixtureCount: Int!
+  lookCount: Int!
+  cueListCount: Int!
+  warnings: [String!]!
+}
+
+type QLCFixtureDefinition {
+  manufacturer: String!
+  model: String!
+  type: String!
+  modes: [QLCFixtureMode!]!
+}
+
+type QLCFixtureMode {
+  name: String!
+  channelCount: Int!
+}
+
+type FixtureMapping {
+  lacyLightsKey: String!
+  qlcManufacturer: String!
+  qlcModel: String!
+  qlcMode: String!
+}
+
+type FixtureMappingSuggestion {
+  fixture: LacyLightsFixture!
+  suggestions: [QLCFixtureDefinition!]!
+}
+
+type LacyLightsFixture {
+  manufacturer: String!
+  model: String!
+}
+
+type QLCFixtureMappingResult {
+  projectId: String!
+  lacyLightsFixtures: [LacyLightsFixture!]!
+  suggestions: [FixtureMappingSuggestion!]!
+  defaultMappings: [FixtureMapping!]!
+}
+
+# =============================================================================
+# EOS ASCII TYPES
+# =============================================================================
+
+enum EosWarningSeverity {
+  INFO
+  WARN
+}
+
+type EosWarning {
+  code: String!
+  severity: EosWarningSeverity!
+  message: String!
+  context: [EosWarningContextEntry!]!
+}
+
+type EosWarningContextEntry {
+  key: String!
+  value: String!
+}
+
+type EosImportResult {
+  projectId: ID!
+  fixtureDefinitionsCount: Int!
+  fixtureInstancesCount: Int!
+  looksCount: Int!
+  cueListsCount: Int!
+  cuesCount: Int!
+  groupsCount: Int!
+  warnings: [EosWarning!]!
+  synthesizedDefinitionIds: [String!]!
+}
+
+type EosExportResult {
+  projectId: ID!
+  projectName: String!
+  asciiContent: String!
+  filenameSuffix: String!
+  warnings: [EosWarning!]!
+}
+
+"""
+Options controlling how an Eos ASCII import is applied.
+
+Exactly one of `newProjectName` or `targetProjectId` should be set:
+- `newProjectName`: create a new project with the given name (or the
+  showfile's `$$Title` if both are absent).
+- `targetProjectId`: append the import into the named existing project.
+  Existing fixtures, looks, cue lists, and look boards are NOT cleared;
+  the new content is added alongside them. A future flag may add a
+  replace mode.
+"""
+input EosImportOptionsInput {
+  newProjectName: String
+  targetProjectId: ID
+}
+
+# =============================================================================
+# DATA EXPORT (CSV / XLSX) TYPES
+# =============================================================================
+
+"File format for data-list exports."
+enum DataExportFormat {
+  CSV
+  XLSX
+}
+
+"""
+Exportable data lists. Scope (see DataExportTableInfo.scope):
+- FIXTURE_LIBRARY: none (global; projectId optional)
+- FIXTURE_TYPES, FIXTURES, LOOKS, EFFECTS, CUE_LISTS: project
+- LOOK_DETAILS: look (scopeId = look ID, required)
+- CUE_LIST_DETAILS: cueList (scopeId = cue list ID, required)
+- LOOK_BOARD_ENTRIES: lookBoard (scopeId = look board ID, optional; omit for all boards)
+"""
+enum DataExportTable {
+  FIXTURE_TYPES
+  FIXTURE_LIBRARY
+  FIXTURES
+  LOOKS
+  LOOK_DETAILS
+  EFFECTS
+  LOOK_BOARD_ENTRIES
+  CUE_LISTS
+  CUE_LIST_DETAILS
+}
+
+type DataExportTableInfo {
+  table: DataExportTable!
+  label: String!
+  "One of: none, project, look, cueList, lookBoard"
+  scope: String!
+  """
+  True when exportDataTable rejects this table without a scopeId
+  (LOOK_DETAILS, CUE_LIST_DETAILS). False for tables that take no scopeId
+  and for LOOK_BOARD_ENTRIES, whose scopeId is optional (omit it to export
+  every board). Derived from the same rule the server enforces.
+  """
+  scopeRequired: Boolean!
+  "Column headers. LOOK_DETAILS ends with a variable run of channel columns, shown as 'Ch 1 … Ch N'."
+  columns: [String!]!
+}
+
+type DataExportResult {
+  "Server-generated, sanitized filename: <project>-<table>[-<item>]-YYYY-MM-DD.(csv|xlsx)"
+  filename: String!
+  mimeType: String!
+  "File content, base64-encoded"
+  contentBase64: String!
+  "Number of data rows (excluding headers). For workbooks, the total across all tables."
+  rowCount: Int!
+}
+
+# Exports are read-only, so they are Queries.
+extend type Query {
+  "Lists the tables that can be exported as CSV/XLSX"
+  dataExportTables: [DataExportTableInfo!]!
+  """
+  Export one data list as CSV or XLSX. projectId may be null only for
+  FIXTURE_LIBRARY. scopeId selects the look / cue list / look board for
+  scoped tables and must belong to projectId. For FIXTURE_LIBRARY a
+  projectId, if given, is only access-checked; the library is global.
+  CSV is not a lossless round-trip format: text cells starting with
+  = + - @ tab, CR or LF get a leading ' to prevent formula injection.
+  XLSX stores text unchanged. Exports have no size limit by default; a
+  server configured with limits, or an XLSX sheet wider than Excel's
+  16,384 columns, fails with a "too large" error.
+  """
+  exportDataTable(projectId: ID, table: DataExportTable!, format: DataExportFormat!, scopeId: ID): DataExportResult!
+  """
+  Export several project-level tables as one XLSX workbook, one sheet per
+  table. Defaults to every project-level table when tables is omitted; an
+  explicit empty list is an error. Repeated tables are included once.
+  FIXTURE_LIBRARY and scoped tables cannot be included.
+  """
+  exportDataWorkbook(projectId: ID!, tables: [DataExportTable!]): DataExportResult!
+}
+
+# =============================================================================
+# INPUT TYPES
+# =============================================================================
+
+# Authentication Inputs
+input RegisterInput {
+  email: String!
+  password: String!
+  name: String
+}
+
+input CreateUserInput {
+  email: String!
+  password: String!
+  name: String
+  role: UserRole = USER
+}
+
+input UpdateUserInput {
+  email: String
+  name: String
+  phone: String
+  role: UserRole
+  isActive: Boolean
+}
+
+input CreateUserGroupInput {
+  name: String!
+  description: String
+  permissions: [String!]
+}
+
+input UpdateUserGroupInput {
+  name: String
+  description: String
+  permissions: [String!]
+}
+
+input UpdateDeviceInput {
+  name: String
+  defaultUserId: ID
+  defaultRole: DeviceRole
+  isAuthorized: Boolean
+  permissions: DevicePermissions
+}
+
+input UpdateAuthSettingsInput {
+  authEnabled: Boolean
+  allowedMethods: [String!]
+  deviceAuthEnabled: Boolean
+  sessionDurationHours: Int
+  passwordMinLength: Int
+  requireEmailVerification: Boolean
+}
+
+input CreateProjectInput {
+  name: String!
+  description: String
+  "Group to own this project (defaults to user's only group if they have exactly one)"
+  groupId: ID
+  layoutCanvasWidth: Int = 2000
+  layoutCanvasHeight: Int = 2000
+}
+
+input CreateFixtureDefinitionInput {
+  manufacturer: String!
+  model: String!
+  type: FixtureType!
+  channels: [CreateChannelDefinitionInput!]!
+  modes: [CreateModeInput!]
+}
+
+input CreateChannelDefinitionInput {
+  name: String!
+  type: ChannelType!
+  offset: Int!
+  minValue: Int!
+  maxValue: Int!
+  defaultValue: Int!
+  fadeBehavior: FadeBehavior
+  isDiscrete: Boolean
+}
+
+input CreateModeInput {
+  name: String!
+  shortName: String
+  channels: [String!]!  # Channel names in order for this mode
+}
+
+input ChannelFadeBehaviorInput {
+  channelId: ID!
+  fadeBehavior: FadeBehavior!
+}
+
+input PreviewChannelUpdateInput {
+  fixtureId: ID!
+  channelIndex: Int!
+  value: Int!
+}
+
+input ImportOFLFixtureInput {
+  manufacturer: String!
+  oflFixtureJson: String!
+  replace: Boolean
+}
+
+"""
+One GDTF fixture type to import: the description.xml of a .gdtf file.
+Clients unzip the .gdtf (or a .zip of them) and send only description.xml.
+"""
+input GdtfFileInput {
+  "Original file name, e.g. Foo.gdtf or archive.zip/inner/Foo.gdtf"
+  fileName: String!
+  "Contents of the .gdtf's description.xml (at most 32 MB)"
+  descriptionXml: String!
+}
+
+input GdtfImportOptions {
+  "What to do when the same FixtureTypeID was imported before and changed"
+  onExisting: GdtfExistingPolicy = UPDATE
+}
+
+enum GdtfExistingPolicy {
+  "Rebuild the existing definition in place, keeping its ID"
+  UPDATE
+  "Keep the existing definition unchanged"
+  SKIP
+}
+
+enum GdtfImportStatus {
+  CREATED
+  UPDATED
+  UNCHANGED
+  SKIPPED
+  FAILED
+}
+
+type GdtfImportFileResult {
+  fileName: String!
+  status: GdtfImportStatus!
+  "The created, updated or existing definition; null when FAILED"
+  definition: FixtureDefinition
+  manufacturer: String
+  model: String
+  modeCount: Int
+  warnings: [String!]!
+  error: String
+}
+
+type GdtfImportResult {
+  results: [GdtfImportFileResult!]!
+  createdCount: Int!
+  updatedCount: Int!
+  unchangedCount: Int!
+  skippedCount: Int!
+  failedCount: Int!
+}
+
+input CreateFixtureInstanceInput {
+  name: String!
+  description: String
+  definitionId: ID!
+  modeId: ID
+  projectId: ID!
+  universe: Int!
+  startChannel: Int!
+  tags: [String!]
+}
+
+input UpdateFixtureInstanceInput {
+  name: String
+  description: String
+  definitionId: ID
+  modeId: ID
+  universe: Int
+  startChannel: Int
+  tags: [String!]
+  projectOrder: Int
+  layoutX: Float
+  layoutY: Float
+  layoutRotation: Float
+}
+
+input FixturePositionInput {
+  fixtureId: ID!
+  layoutX: Float!
+  layoutY: Float!
+  layoutRotation: Float
+}
+
+input FixtureOrderInput {
+  fixtureId: ID!
+  order: Int!
+}
+
+input CueOrderInput {
+  cueId: ID!
+  cueNumber: Float!
+}
+
+input CreateLookInput {
+  name: String!
+  description: String
+  projectId: ID!
+  fixtureValues: [FixtureValueInput!]!
+}
+
+input UpdateLookInput {
+  name: String
+  description: String
+  fixtureValues: [FixtureValueInput!]
+}
+
+input ChannelValueInput {
+  offset: Int!
+  value: Int!
+}
+
+input FixtureValueInput {
+  fixtureId: ID!
+  channels: [ChannelValueInput!]!
+  lookOrder: Int
+}
+
+input LookFilterInput {
+  nameContains: String
+  usesFixture: ID
+}
+
+input CreateLookBoardInput {
+  name: String!
+  description: String
+  projectId: ID!
+  defaultFadeTime: Float = 3.0
+  gridSize: Int = 50
+  canvasWidth: Int = 2000
+  canvasHeight: Int = 2000
+}
+
+input UpdateLookBoardInput {
+  name: String
+  description: String
+  defaultFadeTime: Float
+  gridSize: Int
+  canvasWidth: Int
+  canvasHeight: Int
+}
+
+input CreateLookBoardButtonInput {
+  lookBoardId: ID!
+  lookId: ID!
+  layoutX: Int!
+  layoutY: Int!
+  width: Int = 200
+  height: Int = 120
+  color: String
+  label: String
+}
+
+input UpdateLookBoardButtonInput {
+  layoutX: Int
+  layoutY: Int
+  width: Int
+  height: Int
+  color: String
+  label: String
+}
+
+input LookBoardButtonPositionInput {
+  buttonId: ID!
+  layoutX: Int!
+  layoutY: Int!
+}
+
+input CreateFixtureGroupInput {
+  projectId: ID!
+  name: String!
+  description: String
+  fixtureIds: [ID!]!
+  eosNumber: Int
+}
+
+input UpdateFixtureGroupInput {
+  id: ID!
+  name: String
+  description: String
+  eosNumber: Int
+  projectOrder: Int
+}
+
+input ReorderFixturesInGroupInput {
+  groupId: ID!
+  fixtureIds: [ID!]!
+}
+
+input FixtureDefinitionFilter {
+  manufacturer: String
+  model: String
+  type: FixtureType
+  isBuiltIn: Boolean
+  channelTypes: [ChannelType!]
+  source: FixtureSource
+}
+
+input FixtureFilterInput {
+  type: FixtureType
+  universe: Int
+  tags: [String!]
+  manufacturer: String
+  model: String
+}
+
+input CreateCueListInput {
+  name: String!
+  description: String
+  loop: Boolean
+  projectId: ID!
+}
+
+input CreateCueInput {
+  name: String!
+  cueNumber: Float!
+  cueListId: ID!
+  lookId: ID!
+  fadeInTime: Float!
+  fadeOutTime: Float!
+  followTime: Float
+  easingType: EasingType
+  notes: String
+  "When true, this cue is skipped during playback (default: false)"
+  skip: Boolean
+}
+
+input BulkCueUpdateInput {
+  cueIds: [ID!]!
+  fadeInTime: Float
+  fadeOutTime: Float
+  followTime: Float
+  easingType: EasingType
+  "When set, updates the skip status of all selected cues"
+  skip: Boolean
+}
+
+input FixtureUpdateItem {
+  fixtureId: ID!
+  name: String
+  description: String
+  universe: Int
+  startChannel: Int
+  tags: [String!]
+  layoutX: Float
+  layoutY: Float
+  layoutRotation: Float
+}
+
+input BulkFixtureUpdateInput {
+  fixtures: [FixtureUpdateItem!]!
+}
+
+input BulkFixtureCreateInput {
+  fixtures: [CreateFixtureInstanceInput!]!
+}
+
+# =============================================================================
+# BULK OPERATION TYPES
+# =============================================================================
+
+# Common result type for bulk deletes
+type BulkDeleteResult {
+  deletedCount: Int!
+  deletedIds: [ID!]!
+}
+
+# Bulk Create Inputs
+input BulkLookCreateInput {
+  looks: [CreateLookInput!]!
+}
+
+input BulkCueCreateInput {
+  cues: [CreateCueInput!]!
+}
+
+input BulkCueListCreateInput {
+  cueLists: [CreateCueListInput!]!
+}
+
+input BulkLookBoardCreateInput {
+  lookBoards: [CreateLookBoardInput!]!
+}
+
+input BulkLookBoardButtonCreateInput {
+  buttons: [CreateLookBoardButtonInput!]!
+}
+
+input BulkFixtureDefinitionCreateInput {
+  definitions: [CreateFixtureDefinitionInput!]!
+}
+
+input BulkProjectCreateInput {
+  projects: [CreateProjectInput!]!
+}
+
+# Bulk Update Inputs
+input BulkLookUpdateInput {
+  looks: [LookUpdateItem!]!
+}
+
+input LookUpdateItem {
+  lookId: ID!
+  name: String
+  description: String
+}
+
+"""
+Updates multiple looks with partial fixture value merging support.
+Each look can independently specify name, description, fixtureValues, and mergeFixtures.
+Operations are applied in order and fail on first error.
+"""
+input BulkLookPartialUpdateInput {
+  looks: [LookPartialUpdateItem!]!
+}
+
+"""
+Partial update for a single look in a bulk operation.
+When mergeFixtures is true (default), only specified fixtures are updated.
+When false, all existing fixtures are replaced with the provided list.
+"""
+input LookPartialUpdateItem {
+  lookId: ID!
+  name: String
+  description: String
+  fixtureValues: [FixtureValueInput!]
+  """When true (default), only specified fixtures are updated. When false, replaces all fixtures."""
+  mergeFixtures: Boolean = true
+}
+
+"""
+Input for copying fixtures from one look to multiple target looks.
+"""
+input CopyFixturesToLooksInput {
+  """ID of the look to copy fixtures from"""
+  sourceLookId: ID!
+  """IDs of fixtures to copy"""
+  fixtureIds: [ID!]!
+  """IDs of looks to copy fixtures to"""
+  targetLookIds: [ID!]!
+}
+
+"""
+Result of the copy fixtures operation.
+"""
+type CopyFixturesToLooksResult {
+  """Number of looks updated"""
+  updatedLookCount: Int!
+  """Number of cues affected (for UI feedback)"""
+  affectedCueCount: Int!
+  """The updated looks"""
+  updatedLooks: [Look!]!
+  """Operation ID for undo (single atomic operation). Null if undo capture failed."""
+  operationId: ID
+}
+
+input BulkCueListUpdateInput {
+  cueLists: [CueListUpdateItem!]!
+}
+
+input CueListUpdateItem {
+  cueListId: ID!
+  name: String
+  description: String
+  loop: Boolean
+}
+
+input BulkLookBoardUpdateInput {
+  lookBoards: [LookBoardUpdateItem!]!
+}
+
+input LookBoardUpdateItem {
+  lookBoardId: ID!
+  name: String
+  description: String
+  defaultFadeTime: Float
+  gridSize: Int
+  canvasWidth: Int
+  canvasHeight: Int
+}
+
+input BulkLookBoardButtonUpdateInput {
+  buttons: [LookBoardButtonUpdateItem!]!
+}
+
+input LookBoardButtonUpdateItem {
+  buttonId: ID!
+  layoutX: Int
+  layoutY: Int
+  width: Int
+  height: Int
+  color: String
+  label: String
+}
+
+input BulkFixtureDefinitionUpdateInput {
+  definitions: [FixtureDefinitionUpdateItem!]!
+}
+
+input FixtureDefinitionUpdateItem {
+  definitionId: ID!
+  manufacturer: String
+  model: String
+  type: FixtureType
+}
+
+input BulkProjectUpdateInput {
+  projects: [ProjectUpdateItem!]!
+}
+
+input ProjectUpdateItem {
+  projectId: ID!
+  name: String
+  description: String
+  layoutCanvasWidth: Int
+  layoutCanvasHeight: Int
+}
+
+input FixtureMappingInput {
+  lacyLightsKey: String!
+  qlcManufacturer: String!
+  qlcModel: String!
+  qlcMode: String!
+}
+
+input ChannelAssignmentInput {
+  projectId: ID!
+  universe: Int = 1
+  startingChannel: Int = 1
+  fixtureSpecs: [FixtureSpecInput!]!
+}
+
+input FixtureSpecInput {
+  name: String!
+  manufacturer: String!
+  model: String!
+  mode: String
+  channelCount: Int
+}
+
+input ExportOptionsInput {
+  description: String
+  includeFixtures: Boolean
+  includeLooks: Boolean
+  includeCueLists: Boolean
+}
+
+input ImportOptionsInput {
+  mode: ImportMode!
+  targetProjectId: ID
+  projectName: String
+  fixtureConflictStrategy: FixtureConflictStrategy
+  importBuiltInFixtures: Boolean
+}
+
+input UpdateSettingInput {
+  key: String!
+  value: String!
+}
+
+"""
+Options for triggering an OFL import
+"""
+input OFLImportOptionsInput {
+  "Force reimport of all fixtures, even if unchanged"
+  forceReimport: Boolean = false
+  "Update fixtures that are currently in use by projects"
+  updateInUseFixtures: Boolean = false
+  "Only import specific manufacturers (empty = all)"
+  manufacturers: [String!]
+  "Prefer bundled data over fetching from GitHub"
+  preferBundled: Boolean = false
+}
+
+# =============================================================================
+# EFFECT INPUTS
+# =============================================================================
+
+input CreateEffectInput {
+  name: String!
+  description: String
+  projectId: ID!
+  effectType: EffectType!
+  priorityBand: PriorityBand = USER
+  prioritySub: Int = 50
+  compositionMode: CompositionMode = OVERRIDE
+  onCueChange: TransitionBehavior = FADE_OUT
+  fadeDuration: Float
+  waveform: WaveformType = SINE
+  frequency: Float = 1.0
+  amplitude: Float = 100.0
+  offset: Float = 50.0
+  phaseOffset: Float = 0.0
+  masterValue: Float
+}
+
+input UpdateEffectInput {
+  name: String
+  description: String
+  effectType: EffectType
+  priorityBand: PriorityBand
+  prioritySub: Int
+  compositionMode: CompositionMode
+  onCueChange: TransitionBehavior
+  fadeDuration: Float
+  waveform: WaveformType
+  frequency: Float
+  amplitude: Float
+  offset: Float
+  phaseOffset: Float
+  masterValue: Float
+}
+
+input AddFixtureToEffectInput {
+  effectId: ID!
+  fixtureId: ID!
+  phaseOffset: Float
+  amplitudeScale: Float
+  effectOrder: Int
+}
+
+input AddEffectToCueInput {
+  cueId: ID!
+  effectId: ID!
+  intensity: Float = 100.0
+  speed: Float = 1.0
+  onCueChange: TransitionBehavior
+}
+
+"""
+Input for adding or updating a channel within an effect fixture.
+Target by offset OR type (not both).
+"""
+input EffectChannelInput {
+  "Target by DMX offset (0-based). Null if targeting by type."
+  channelOffset: Int
+  "Target by channel type. Null if targeting by offset."
+  channelType: ChannelType
+  "Amplitude scale for this channel (0-200%). Ignored if minValue/maxValue are set."
+  amplitudeScale: Float
+  "Frequency scale for this channel. Null uses effect's frequency."
+  frequencyScale: Float
+  "Minimum value for oscillation (0-100%). Use with maxValue to define range."
+  minValue: Float
+  "Maximum value for oscillation (0-100%). Use with minValue to define range."
+  maxValue: Float
+}
+
+"""
+Input for updating an effect fixture's settings.
+"""
+input UpdateEffectFixtureInput {
+  "Phase offset override for this fixture (degrees)."
+  phaseOffset: Float
+  "Amplitude scale for this fixture (0-200%)."
+  amplitudeScale: Float
+  "Order for auto-phase distribution."
+  effectOrder: Int
+}
+
+# =============================================================================
+# QUERIES
+# =============================================================================
+
+type Query {
+  # Authentication
+  "Get the currently authenticated user (null if not authenticated)"
+  me: AuthUser
+  "Check if authentication is enabled"
+  authEnabled: Boolean!
+  "Get global authentication settings (readable before login)"
+  authSettings: AuthSettings!
+  "Check if a device is authorized by fingerprint"
+  checkDeviceAuthorization(fingerprint: String!): DeviceAuthStatus!
+  "Check device status by fingerprint (unauthenticated, for registration flow)"
+  checkDevice(fingerprint: String!): DeviceCheckResult!
+  "Get the current user's active sessions"
+  mySessions: [Session!]!
+
+  # User Management (admin only)
+  "List all users (admin only)"
+  users(page: Int = 1, perPage: Int = 50): [User!]!
+  "Get a user by ID (admin only)"
+  user(id: ID!): User
+  "List all user groups (admin only)"
+  userGroups: [UserGroup!]!
+  "Get a user group by ID (admin only)"
+  userGroup(id: ID!): UserGroup
+  "List all devices, optionally filtered by status (admin only)"
+  devices(status: DeviceStatus): [Device!]!
+  "Get devices pending approval (admin only)"
+  pendingDevices: [Device!]!
+  "Get a device by ID (admin only)"
+  device(id: ID!): Device
+
+  # Groups
+  "Get groups the current user belongs to"
+  myGroups: [UserGroup!]!
+  "Get pending invitations for the current user"
+  myInvitations: [GroupInvitation!]!
+  "Get invitations for a group (group admin or system admin)"
+  groupInvitations(groupId: ID!): [GroupInvitation!]!
+
+  # Projects
+  projects: [Project!]!
+  project(id: ID!): Project
+  deletedProjects: [Project!]!  # Returns soft-deleted projects that can be restored
+
+  # Fixtures
+  fixtureDefinitions(filter: FixtureDefinitionFilter): [FixtureDefinition!]!
+  fixtureDefinition(id: ID!): FixtureDefinition
+  "Fixture sources in preference order, highest first"
+  fixtureSourcePrecedence: [FixtureSource!]!
+  fixtureInstances(
+    projectId: ID!
+    page: Int = 1
+    perPage: Int = 50
+    filter: FixtureFilterInput
+  ): FixtureInstancePage!
+  fixtureInstance(id: ID!): FixtureInstance
+
+  # Search Queries
+  searchFixtures(
+    projectId: ID!
+    query: String!
+    filter: FixtureFilterInput
+    page: Int = 1
+    perPage: Int = 50
+  ): FixtureInstancePage!
+
+  # DMX Channel Assignment
+  channelMap(projectId: ID!, universe: Int): ChannelMapResult!
+  suggestChannelAssignment(input: ChannelAssignmentInput!): ChannelAssignmentSuggestion!
+
+  # Looks
+  looks(
+    projectId: ID!
+    page: Int = 1
+    perPage: Int = 50
+    filter: LookFilterInput
+    sortBy: LookSortField = CREATED_AT
+  ): LookPage!
+  look(id: ID!, includeFixtureValues: Boolean = true): Look
+  lookFixtures(lookId: ID!): [LookFixtureSummary!]!
+
+  searchLooks(
+    projectId: ID!
+    query: String!
+    filter: LookFilterInput
+    page: Int = 1
+    perPage: Int = 50
+  ): LookPage!
+
+  # Look Boards
+  lookBoards(projectId: ID!): [LookBoard!]!
+  lookBoard(id: ID!): LookBoard
+  lookBoardButton(id: ID!): LookBoardButton
+
+  # Fixture Groups
+  fixtureGroup(id: ID!): FixtureGroup
+  fixtureGroups(projectId: ID!): [FixtureGroup!]!
+
+  # Relationship Queries
+  fixtureUsage(fixtureId: ID!): FixtureUsage!
+  lookUsage(lookId: ID!): LookUsage!
+  compareLooks(lookId1: ID!, lookId2: ID!): LookComparison!
+
+  # Cue Lists
+  cueLists(projectId: ID!): [CueListSummary!]!
+  cueList(
+    id: ID!
+    page: Int = 1
+    perPage: Int = 50
+    includeLookDetails: Boolean = false
+  ): CueList
+  cueListPlaybackStatus(cueListId: ID!): CueListPlaybackStatus
+  "Get global playback status - which cue list is currently playing (if any)"
+  globalPlaybackStatus: GlobalPlaybackStatus!
+  """
+  Get all cues in a cue list with their look info, plus orphan looks.
+  Used for the "Copy Fixtures to Other Looks" modal.
+  """
+  cuesWithLookInfo(cueListId: ID!): CuesWithLookInfoResponse!
+
+  # Cues
+  cue(id: ID!): Cue
+
+  searchCues(
+    cueListId: ID!
+    query: String!
+    page: Int = 1
+    perPage: Int = 50
+  ): CuePage!
+
+  # DMX Output
+  dmxOutput(universe: Int!): [Int!]!
+  allDmxOutput: [UniverseOutput!]!
+
+  # Preview System
+  previewSession(sessionId: ID!): PreviewSession
+
+  # Active Look Tracking
+  currentActiveLook: Look
+
+  # Settings
+  settings: [Setting!]!
+  setting(key: String!): Setting
+
+  # System Information
+  systemInfo: SystemInfo!
+  artNetStatus: ArtNetStatus!
+  networkInterfaceOptions: [NetworkInterfaceOption!]!
+
+  # WiFi Configuration
+  wifiNetworks(rescan: Boolean = true, deduplicate: Boolean = true): [WiFiNetwork!]!
+  wifiStatus: WiFiStatus!
+  savedWifiNetworks: [WiFiNetwork!]!
+  wifiMode: WiFiMode!
+  apConfig: APConfig
+  apClients: [APClient!]!
+
+  # QLC+ Fixture Mapping Suggestions (read-only)
+  getQLCFixtureMappingSuggestions(projectId: ID!): QLCFixtureMappingResult!
+
+  # Project export (read-only). Replace the deprecated export Mutations
+  # (exportProject, exportProjectToQLC, exportProjectToEos) and share
+  # their implementation.
+  "Export a project as LacyLights JSON"
+  projectExport(projectId: ID!, options: ExportOptionsInput): ExportResult!
+  "Export a project as a QLC+ workspace (not available on all platforms; currently always returns an error)"
+  projectExportQLC(
+    projectId: ID!
+    fixtureMappings: [FixtureMappingInput!]
+  ): QLCExportResult!
+  """
+  Export a project as ETC Eos ASCII. On first export, fixture groups without
+  an Eos group number are assigned one and it is saved, so later exports stay
+  stable. This is idempotent: once every group has a number, nothing is written.
+  """
+  projectExportEos(projectId: ID!): EosExportResult!
+
+  # Version Management
+  systemVersions: SystemVersionInfo!
+  availableVersions(repository: String!): [String!]!
+  "Get server build information for version verification"
+  buildInfo: BuildInfo!
+
+  # Open Fixture Library
+  "Get the current status of any ongoing OFL import"
+  oflImportStatus: OFLImportStatus!
+  "Check for available OFL updates without importing"
+  checkOFLUpdates: OFLUpdateCheckResult!
+
+  # Effects
+  "Get a single effect by ID"
+  effect(id: ID!): Effect
+  "List all effects in a project"
+  effects(projectId: ID!): [Effect!]!
+  "Get the current status of the modulator engine"
+  modulatorStatus: ModulatorStatus!
+
+  # Bulk Read Queries
+  fixturesByIds(ids: [ID!]!): [FixtureInstance!]!
+  looksByIds(ids: [ID!]!): [Look!]!
+  cuesByIds(ids: [ID!]!): [Cue!]!
+  cueListsByIds(ids: [ID!]!): [CueList!]!
+  lookBoardsByIds(ids: [ID!]!): [LookBoard!]!
+  fixtureDefinitionsByIds(ids: [ID!]!): [FixtureDefinition!]!
+  projectsByIds(ids: [ID!]!): [Project!]!
+
+  # Undo/Redo
+  "Get current undo/redo status for a project"
+  undoRedoStatus(projectId: ID!): UndoRedoStatus!
+  "Get paginated operation history for a project"
+  operationHistory(projectId: ID!, page: Int = 1, perPage: Int = 50): OperationHistoryPage!
+  "Get a specific operation by ID"
+  operation(operationId: ID!): Operation
+}
+
+# =============================================================================
+# MUTATIONS
+# =============================================================================
+
+type Mutation {
+  # Authentication
+  "Register a new user with email and password"
+  register(input: RegisterInput!): AuthPayload!
+  "Login with email and password"
+  login(email: String!, password: String!): AuthPayload!
+  "Logout the current session"
+  logout: Boolean!
+  "Logout all sessions for the current user"
+  logoutAll: Boolean!
+  "Refresh the access token using a refresh token"
+  refreshToken(refreshToken: String!): AuthPayload!
+  "Change the current user's password"
+  changePassword(oldPassword: String!, newPassword: String!): Boolean!
+  "Request a password reset email"
+  requestPasswordReset(email: String!): Boolean!
+  "Reset password using a reset token"
+  resetPassword(token: String!, newPassword: String!): Boolean!
+  "Request email verification"
+  requestEmailVerification: Boolean!
+  "Verify email with token"
+  verifyEmail(token: String!): Boolean!
+
+  # OAuth Authentication
+  "Sign in with Apple"
+  appleSignIn(identityToken: String!, authorizationCode: String!): AuthPayload!
+
+  # Device Authentication
+  "Register a device for device-based auth (unauthenticated)"
+  registerDevice(fingerprint: String!, name: String!): DeviceRegistrationResult!
+  "Authorize a device using an authorization code"
+  authorizeDevice(fingerprint: String!, authorizationCode: String!): AuthPayload!
+
+  # User Management (admin only)
+  "Create a new user (admin only)"
+  createUser(input: CreateUserInput!): User!
+  "Update a user (admin only)"
+  updateUser(id: ID!, input: UpdateUserInput!): User!
+  "Delete a user (admin only)"
+  deleteUser(id: ID!): Boolean!
+  "Create a user group (admin only)"
+  createUserGroup(input: CreateUserGroupInput!): UserGroup!
+  "Update a user group (admin only)"
+  updateUserGroup(id: ID!, input: UpdateUserGroupInput!): UserGroup!
+  "Delete a user group (admin only)"
+  deleteUserGroup(id: ID!): Boolean!
+  "Add a user to a group (group admin or system admin)"
+  addUserToGroup(userId: ID!, groupId: ID!, role: GroupMemberRole = MEMBER): Boolean!
+  "Remove a user from a group (group admin or system admin)"
+  removeUserFromGroup(userId: ID!, groupId: ID!): Boolean!
+  "Update a group member's role (group admin or system admin)"
+  updateGroupMemberRole(userId: ID!, groupId: ID!, role: GroupMemberRole!): Boolean!
+  "Invite a user by email to join a group"
+  inviteToGroup(groupId: ID!, email: String!, role: GroupMemberRole = MEMBER): GroupInvitation!
+  "Accept a group invitation"
+  acceptInvitation(invitationId: ID!): Boolean!
+  "Decline a group invitation"
+  declineInvitation(invitationId: ID!): Boolean!
+  "Cancel a pending group invitation (group admin or system admin)"
+  cancelInvitation(invitationId: ID!): Boolean!
+  "Add a device to a group (group admin or system admin)"
+  addDeviceToGroup(deviceId: ID!, groupId: ID!): Boolean!
+  "Remove a device from a group (group admin or system admin)"
+  removeDeviceFromGroup(deviceId: ID!, groupId: ID!): Boolean!
+
+  # Device Management (admin only)
+  "Create a device authorization code (admin only)"
+  createDeviceAuthCode(deviceId: ID!): DeviceAuthCode!
+  "Approve a pending device (admin only). Optionally assign to a group and/or set the default user."
+  approveDevice(deviceId: ID!, permissions: DevicePermissions!, groupId: ID, defaultUserId: ID): Device!
+  "Update a device (admin only)"
+  updateDevice(id: ID!, input: UpdateDeviceInput!): Device!
+  "Update device permissions (admin only)"
+  updateDevicePermissions(deviceId: ID!, permissions: DevicePermissions!): Device!
+  "Revoke a device's authorization (admin only)"
+  revokeDevice(id: ID!): Device!
+
+  # Session Management (admin only)
+  "Revoke a specific session (admin only)"
+  revokeSession(sessionId: ID!): Boolean!
+  "Revoke all sessions for a user (admin only)"
+  revokeAllUserSessions(userId: ID!): Boolean!
+
+  # Auth Settings (admin only)
+  "Update authentication settings (admin only)"
+  updateAuthSettings(input: UpdateAuthSettingsInput!): AuthSettings!
+
+  # Project Management
+  createProject(input: CreateProjectInput!): Project!
+  updateProject(id: ID!, input: CreateProjectInput!): Project!
+  deleteProject(id: ID!): Boolean!  # Soft delete - project can be restored
+  restoreProject(id: ID!): Project!  # Restore a soft-deleted project
+  permanentlyDeleteProject(id: ID!): Boolean!  # Permanently delete (cannot be restored)
+  bulkCreateProjects(input: BulkProjectCreateInput!): [Project!]!
+  bulkUpdateProjects(input: BulkProjectUpdateInput!): [Project!]!
+  bulkDeleteProjects(projectIds: [ID!]!): BulkDeleteResult!
+
+  # Fixture Definitions
+  """
+  Set the fixture source preference order, highest first. Sources left out
+  are appended in default order. Returns the stored order. Admin only when
+  authentication is enabled. Affects future definition matching (project and
+  Eos imports, model pickers); existing fixtures keep their definitions.
+  """
+  setFixtureSourcePrecedence(order: [FixtureSource!]!): [FixtureSource!]!
+  "Requires an authenticated user or approved device when authentication is enabled."
+  createFixtureDefinition(
+    input: CreateFixtureDefinitionInput!
+  ): FixtureDefinition!
+  """
+  Import a fixture from OFL JSON. replace=true replaces an existing OFL
+  definition with the same manufacturer/model.
+  Requires an authenticated user or approved device when authentication is enabled.
+  """
+  importOFLFixture(input: ImportOFLFixtureInput!): FixtureDefinition!
+  """
+  Import GDTF fixture types (description.xml contents). Each file is imported
+  in its own transaction; a failed file does not fail the others.
+  Requires an authenticated user or approved device when authentication is enabled.
+  """
+  importGdtfFixtures(files: [GdtfFileInput!]!, options: GdtfImportOptions): GdtfImportResult!
+  "Admin only when authentication is enabled."
+  updateFixtureDefinition(
+    id: ID!
+    input: CreateFixtureDefinitionInput!
+  ): FixtureDefinition!
+  "Admin only when authentication is enabled."
+  deleteFixtureDefinition(id: ID!): Boolean!
+  "Requires an authenticated user or approved device when authentication is enabled."
+  bulkCreateFixtureDefinitions(input: BulkFixtureDefinitionCreateInput!): [FixtureDefinition!]!
+  "Admin only when authentication is enabled."
+  bulkUpdateFixtureDefinitions(input: BulkFixtureDefinitionUpdateInput!): [FixtureDefinition!]!
+  "Admin only when authentication is enabled."
+  bulkDeleteFixtureDefinitions(definitionIds: [ID!]!): BulkDeleteResult!
+
+  # Fixture Instances
+  createFixtureInstance(input: CreateFixtureInstanceInput!): FixtureInstance!
+  updateFixtureInstance(
+    id: ID!
+    input: UpdateFixtureInstanceInput!
+  ): FixtureInstance!
+  bulkUpdateFixtures(input: BulkFixtureUpdateInput!): [FixtureInstance!]!
+  bulkCreateFixtures(input: BulkFixtureCreateInput!): [FixtureInstance!]!
+  deleteFixtureInstance(id: ID!): Boolean!
+  bulkDeleteFixtures(fixtureIds: [ID!]!): BulkDeleteResult!
+
+  # Instance Channel Updates
+  updateInstanceChannelFadeBehavior(
+    channelId: ID!
+    fadeBehavior: FadeBehavior!
+  ): InstanceChannel!
+  bulkUpdateInstanceChannelsFadeBehavior(
+    updates: [ChannelFadeBehaviorInput!]!
+  ): [InstanceChannel!]!
+
+  # Fixture Ordering
+  reorderProjectFixtures(
+    projectId: ID!
+    fixtureOrders: [FixtureOrderInput!]!
+  ): Boolean!
+  reorderLookFixtures(
+    lookId: ID!
+    fixtureOrders: [FixtureOrderInput!]!
+  ): Boolean!
+
+  # Fixture Layout Positions
+  updateFixturePositions(positions: [FixturePositionInput!]!): Boolean!
+
+  # Looks
+  createLook(input: CreateLookInput!): Look!
+  updateLook(id: ID!, input: UpdateLookInput!): Look!
+  duplicateLook(id: ID!): Look!
+  cloneLook(lookId: ID!, newName: String!): Look!
+  deleteLook(id: ID!): Boolean!
+  bulkCreateLooks(input: BulkLookCreateInput!): [Look!]!
+  bulkUpdateLooks(input: BulkLookUpdateInput!): [Look!]!
+  bulkDeleteLooks(lookIds: [ID!]!): BulkDeleteResult!
+
+  # Safe Look Updates (Additive)
+  addFixturesToLook(
+    lookId: ID!
+    fixtureValues: [FixtureValueInput!]!
+    overwriteExisting: Boolean = false
+  ): Look!
+  removeFixturesFromLook(lookId: ID!, fixtureIds: [ID!]!): Look!
+  updateLookPartial(
+    lookId: ID!
+    name: String
+    description: String
+    fixtureValues: [FixtureValueInput!]
+    mergeFixtures: Boolean = true
+  ): Look!
+  bulkUpdateLooksPartial(input: BulkLookPartialUpdateInput!): [Look!]!
+  """
+  Copy fixture values from one look to multiple target looks.
+  This is an atomic operation - a single undo reverses all changes.
+  """
+  copyFixturesToLooks(input: CopyFixturesToLooksInput!): CopyFixturesToLooksResult!
+
+  # Look Boards
+  createLookBoard(input: CreateLookBoardInput!): LookBoard!
+  updateLookBoard(id: ID!, input: UpdateLookBoardInput!): LookBoard!
+  deleteLookBoard(id: ID!): Boolean!
+  bulkCreateLookBoards(input: BulkLookBoardCreateInput!): [LookBoard!]!
+  bulkUpdateLookBoards(input: BulkLookBoardUpdateInput!): [LookBoard!]!
+  bulkDeleteLookBoards(lookBoardIds: [ID!]!): BulkDeleteResult!
+
+  # Look Board Buttons
+  addLookToBoard(input: CreateLookBoardButtonInput!): LookBoardButton!
+  updateLookBoardButton(
+    id: ID!
+    input: UpdateLookBoardButtonInput!
+  ): LookBoardButton!
+  removeLookFromBoard(buttonId: ID!): Boolean!
+  updateLookBoardButtonPositions(
+    positions: [LookBoardButtonPositionInput!]!
+  ): Boolean!
+  bulkCreateLookBoardButtons(input: BulkLookBoardButtonCreateInput!): [LookBoardButton!]!
+  bulkUpdateLookBoardButtons(input: BulkLookBoardButtonUpdateInput!): [LookBoardButton!]!
+  bulkDeleteLookBoardButtons(buttonIds: [ID!]!): BulkDeleteResult!
+
+  # Look Board Playback (activates look with board's fade time)
+  activateLookFromBoard(
+    lookBoardId: ID!
+    lookId: ID!
+    fadeTimeOverride: Float
+  ): Boolean!
+
+  # Fixture Groups
+  createFixtureGroup(input: CreateFixtureGroupInput!): FixtureGroup!
+  updateFixtureGroup(input: UpdateFixtureGroupInput!): FixtureGroup!
+  deleteFixtureGroup(id: ID!): Boolean!
+
+  addFixturesToGroup(groupId: ID!, fixtureIds: [ID!]!): FixtureGroup!
+  removeFixturesFromGroup(groupId: ID!, fixtureIds: [ID!]!): FixtureGroup!
+  reorderFixturesInGroup(input: ReorderFixturesInGroupInput!): FixtureGroup!
+
+  bulkCreateFixtureGroups(inputs: [CreateFixtureGroupInput!]!): [FixtureGroup!]!
+  bulkUpdateFixtureGroups(inputs: [UpdateFixtureGroupInput!]!): [FixtureGroup!]!
+  bulkDeleteFixtureGroups(ids: [ID!]!): Int!
+
+  # Cue Lists
+  createCueList(input: CreateCueListInput!): CueList!
+  updateCueList(id: ID!, input: CreateCueListInput!): CueList!
+  deleteCueList(id: ID!): Boolean!
+  bulkCreateCueLists(input: BulkCueListCreateInput!): [CueList!]!
+  bulkUpdateCueLists(input: BulkCueListUpdateInput!): [CueList!]!
+  bulkDeleteCueLists(cueListIds: [ID!]!): BulkDeleteResult!
+
+  # Cues
+  createCue(input: CreateCueInput!): Cue!
+  updateCue(id: ID!, input: CreateCueInput!): Cue!
+  deleteCue(id: ID!): Boolean!
+  reorderCues(cueListId: ID!, cueOrders: [CueOrderInput!]!): Boolean!
+  bulkCreateCues(input: BulkCueCreateInput!): [Cue!]!
+  bulkUpdateCues(input: BulkCueUpdateInput!): [Cue!]!
+  bulkDeleteCues(cueIds: [ID!]!): BulkDeleteResult!
+  "Toggle the skip status of a cue (skip=true means the cue is bypassed during playback)"
+  toggleCueSkip(cueId: ID!): Cue!
+
+  # Preview System
+  startPreviewSession(projectId: ID!): PreviewSession!
+  commitPreviewSession(sessionId: ID!): Boolean!
+  cancelPreviewSession(sessionId: ID!): Boolean!
+  updatePreviewChannel(
+    sessionId: ID!
+    fixtureId: ID!
+    channelIndex: Int!
+    value: Int!
+  ): Boolean!
+  updatePreviewChannels(
+    sessionId: ID!
+    updates: [PreviewChannelUpdateInput!]!
+  ): Boolean!
+  initializePreviewWithLook(sessionId: ID!, lookId: ID!): Boolean!
+
+  # DMX Control
+  setChannelValue(universe: Int!, channel: Int!, value: Int!): Boolean!
+  setLookLive(lookId: ID!): Boolean!
+  playCue(cueId: ID!, fadeInTime: Float): Boolean!
+  fadeToBlack(fadeOutTime: Float!): Boolean!
+
+  # Cue List Playback Control
+  startCueList(cueListId: ID!, startFromCue: Int, fadeInTime: Float): Boolean!
+  nextCue(cueListId: ID!, fadeInTime: Float): Boolean!
+  previousCue(cueListId: ID!, fadeInTime: Float): Boolean!
+  goToCue(cueListId: ID!, cueIndex: Int!, fadeInTime: Float): Boolean!
+  stopCueList(cueListId: ID!): Boolean!
+  "Resume a paused cue list by snapping to the current cue's look values instantly"
+  resumeCueList(cueListId: ID!): Boolean!
+
+  # Native LacyLights Import/Export
+  exportProject(projectId: ID!, options: ExportOptionsInput): ExportResult!
+    @deprecated(reason: "Use Query.projectExport")
+  """
+  When authentication is enabled, MERGE requires access to targetProjectId,
+  or authentication when targetProjectId is omitted.
+  """
+  importProject(jsonContent: String!, options: ImportOptionsInput!): ImportResult!
+
+  # QLC+ Import/Export (data-modifying operations)
+  importProjectFromQLC(
+    xmlContent: String!
+    originalFileName: String!
+  ): QLCImportResult!
+  exportProjectToQLC(
+    projectId: ID!
+    fixtureMappings: [FixtureMappingInput!]
+  ): QLCExportResult! @deprecated(reason: "Use Query.projectExportQLC")
+
+  # ETC Eos ASCII Import/Export
+  importProjectFromEos(
+    asciiContent: String!
+    options: EosImportOptionsInput
+  ): EosImportResult!
+  exportProjectToEos(projectId: ID!): EosExportResult!
+    @deprecated(reason: "Use Query.projectExportEos")
+
+  # Settings
+  "Admin only when authentication is enabled."
+  updateSetting(input: UpdateSettingInput!): Setting!
+  updateFadeUpdateRate(rateHz: Int!): Boolean!
+
+  # Art-Net Control
+  setArtNetEnabled(enabled: Boolean!, fadeTime: Float): ArtNetStatus!
+
+  # WiFi Configuration
+  connectWiFi(ssid: String!, password: String): WiFiConnectionResult!
+  disconnectWiFi: WiFiConnectionResult!
+  setWiFiEnabled(enabled: Boolean!): WiFiStatus!
+  forgetWiFiNetwork(ssid: String!): Boolean!
+  startAPMode: WiFiModeResult!
+  stopAPMode(connectToSSID: String): WiFiModeResult!
+  resetAPTimeout: Boolean!
+
+  # Version Management
+  "Admin only when authentication is enabled."
+  updateRepository(repository: String!, version: String): UpdateResult!
+  "Admin only when authentication is enabled."
+  updateAllRepositories: [UpdateResult!]!
+
+  # Open Fixture Library
+  "Trigger an OFL import/update operation. Admin only when authentication is enabled."
+  triggerOFLImport(options: OFLImportOptionsInput): OFLImportResult!
+  "Cancel an ongoing OFL import. Admin only when authentication is enabled."
+  cancelOFLImport: Boolean!
+
+  # Effect Management
+  "Create a new effect"
+  createEffect(input: CreateEffectInput!): Effect!
+  "Update an existing effect"
+  updateEffect(id: ID!, input: UpdateEffectInput!): Effect!
+  "Delete an effect"
+  deleteEffect(id: ID!): Boolean!
+
+  # Effect-Fixture Association
+  "Add a fixture to an effect with optional per-fixture settings"
+  addFixtureToEffect(input: AddFixtureToEffectInput!): EffectFixture!
+  "Remove a fixture from an effect"
+  removeFixtureFromEffect(effectId: ID!, fixtureId: ID!): Boolean!
+  "Update fixture-specific settings in an effect"
+  updateEffectFixture(id: ID!, input: UpdateEffectFixtureInput!): EffectFixture!
+
+  # Effect Channel Management
+  "Add a channel to an effect fixture"
+  addChannelToEffectFixture(effectFixtureId: ID!, input: EffectChannelInput!): EffectChannel!
+  "Update an effect channel"
+  updateEffectChannel(id: ID!, input: EffectChannelInput!): EffectChannel!
+  "Remove a channel from an effect fixture"
+  removeChannelFromEffectFixture(id: ID!): Boolean!
+
+  # Effect-Cue Association
+  "Add an effect to a cue with runtime parameters"
+  addEffectToCue(input: AddEffectToCueInput!): CueEffect!
+  "Remove an effect from a cue"
+  removeEffectFromCue(cueId: ID!, effectId: ID!): Boolean!
+
+  # Effect Playback Controls
+  "Activate an effect with optional fade time"
+  activateEffect(effectId: ID!, fadeTime: Float): Boolean!
+  "Stop an active effect with optional fade time"
+  stopEffect(effectId: ID!, fadeTime: Float): Boolean!
+
+  # System Effect Controls
+  "Activate the system blackout with optional fade time"
+  activateBlackout(fadeTime: Float): Boolean!
+  "Release the system blackout with optional fade time"
+  releaseBlackout(fadeTime: Float): Boolean!
+  "Set the grand master level (0.0-1.0)"
+  setGrandMaster(value: Float!): Boolean!
+
+  # Undo/Redo Operations
+  "Undo the last operation for a project"
+  undo(projectId: ID!): UndoRedoResult!
+  "Redo the last undone operation for a project"
+  redo(projectId: ID!): UndoRedoResult!
+  "Jump to a specific operation in history"
+  jumpToOperation(projectId: ID!, operationId: ID!): UndoRedoResult!
+  "Clear all operation history for a project"
+  clearOperationHistory(projectId: ID!, confirmClear: Boolean!): Boolean!
+}
+
+# =============================================================================
+# SUBSCRIPTIONS
+# =============================================================================
+
+type Subscription {
+  dmxOutputChanged(universe: Int): UniverseOutput!
+  projectUpdated(projectId: ID!): Project!
+  previewSessionUpdated(projectId: ID!): PreviewSession!
+  cueListPlaybackUpdated(cueListId: ID!): CueListPlaybackStatus!
+  "Real-time updates when cue list data changes (cue added/updated/removed, reordering, metadata changes, look name changes)"
+  cueListDataChanged(cueListId: ID!): CueListDataChangedPayload!
+  "Global playback status updates - triggered when any cue list starts/stops/changes cue"
+  globalPlaybackStatusUpdated: GlobalPlaybackStatus!
+  systemInfoUpdated: SystemInfo!
+  wifiStatusUpdated: WiFiStatus!
+  wifiModeChanged: WiFiMode!
+  "Real-time updates during OFL import"
+  oflImportProgress: OFLImportStatus!
+  "Real-time updates when operation history changes (after undo/redo or new operations)"
+  operationHistoryChanged(projectId: ID!): UndoRedoStatus!
+  "Real-time updates when look data changes (created, updated, deleted via undo/redo)"
+  lookDataChanged(projectId: ID!): LookDataChangedPayload!
+  "Real-time updates when look board data changes (created, updated, deleted via undo/redo)"
+  lookBoardDataChanged(projectId: ID!): LookBoardDataChangedPayload!
+  "Real-time updates when fixture data changes (positions updated via undo/redo)"
+  fixtureDataChanged(projectId: ID!): FixtureDataChangedPayload!
+}

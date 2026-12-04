@@ -13,7 +13,8 @@
     "test:coverage": "node scripts/run-tests.js --coverage",
     "test:contracts": "node scripts/run-tests.js --testMatch='**/*.contract.test.ts' --runInBand --testTimeout=30000",
     "lint": "eslint src/**/*.ts",
-    "lint:fix": "eslint src/**/*.ts --fix"
+    "lint:fix": "eslint src/**/*.ts --fix",
+    "schema:update": "bash scripts/update-go-schema.sh"
   },
   "keywords": [
     "mcp",
