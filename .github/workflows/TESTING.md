@@ -333,7 +333,7 @@ After implementing workflow changes, verify:
 
 ## Known Issues
 
-### Node.js v25 Local Storage
+### Node.js 25+ Local Storage
 
 **Issue:** Node.js 25+ turns on a built-in localStorage. Running Jest directly with plain `node` shows one of these:
 - On Node 25: tests fail with `SecurityError: Cannot initialize local storage without a --localstorage-file path`

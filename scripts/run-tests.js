@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Test runner script that starts Jest in a child `node` process.
+ * Test runner script that starts Jest in a child Node.js process. The child is
+ * the same Node binary that runs this script (process.execPath), so the
+ * version check below always matches the Node that runs Jest.
  *
  * Node.js 25+ turns on a built-in localStorage that is stored in a SQLite
  * file. Pointing every Jest worker at one shared storage file caused random
@@ -27,11 +29,15 @@ function buildNodeArgs(nodeMajor, args) {
   return [...nodeFlags, jestPath, ...args];
 }
 
+/**
+ * Start Jest in a child process and exit with Jest's exit code.
+ * Runs only when this file is run directly (see the guard below).
+ */
 function main() {
   const nodeMajor = parseInt(process.version.slice(1).split('.')[0], 10);
   const nodeArgs = buildNodeArgs(nodeMajor, process.argv.slice(2));
 
-  const child = spawn('node', nodeArgs, {
+  const child = spawn(process.execPath, nodeArgs, {
     stdio: 'inherit',
     cwd: path.join(__dirname, '..'),
   });
@@ -45,4 +51,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { buildNodeArgs, WEBSTORAGE_OFF_FLAG };
+module.exports = { buildNodeArgs, main, WEBSTORAGE_OFF_FLAG };
