@@ -678,7 +678,10 @@ which go release (tag and commit) the copy came from, plus its sha256.
   `` `# fetch ${id}\n query A { ... }` ``. A `${...}` piece can be a string,
   number or `true`/`false` value, or a constant in the same file that holds
   one (not a `declare const`, which has no value when the code runs). Both
-  sides of a `? :` inside `${...}` are checked. `+` is worked out only when
+  sides of a `? :` inside `${...}` are checked. Each `? :` is treated on its
+  own, so two that test the same condition are still mixed every way, and a
+  mix the code can never send can fail. Put choices that go together in one
+  `? :`. `+` is worked out only when
   one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
   `12`). A `${...}` piece the check cannot work out is an error, not a skip.
   So is an operation with more than 1024 variants (`? :` choices multiply).
