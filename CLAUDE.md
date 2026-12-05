@@ -40,7 +40,7 @@ npm run validate:graphql         # Check every GraphQL operation in src/ (not sr
 npm run schema:update -- <tag>   # Re-pin schema/ to a lacylights-go tag (or 40-char commit); do this with each go release
 ```
 - `npm run validate:graphql -- --schema <path>` checks against another schema file (for example a local go checkout).
-- It checks fields, arguments and variable types only, not setting keys or hand-written TypeScript return types.
+- It runs the standard GraphQL validation rules against the go schema (fields, arguments, variable types, unused or undefined variables, fragments, and so on). It does not check setting keys or hand-written TypeScript return types.
 - See README "GraphQL schema check" for how to bump the pin.
 
 ## Architecture

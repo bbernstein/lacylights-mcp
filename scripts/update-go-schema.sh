@@ -19,7 +19,8 @@
 # one. If go ever splits its schema into more files, this script must download
 # all of them.
 #
-# Optional environment variables (used by the offline tests):
+# Optional environment variables (used by the offline tests only; a real pin
+# always comes from bbernstein/lacylights-go):
 #   GO_SCHEMA_REPO_URL  git URL passed to `git ls-remote`
 #   GO_SCHEMA_RAW_BASE  base URL; the file is $GO_SCHEMA_RAW_BASE/<commit>/<path>
 #   GO_SCHEMA_OUT_DIR   output folder (default: <repo root>/schema)
@@ -115,6 +116,8 @@ fi
 sha256="$(sha256_of "$schema_tmp")"
 [[ "$sha256" =~ $sha256_re ]] || fail "could not compute sha256 of the downloaded schema"
 
+# SOURCE always names the real go repo, even when the URL overrides are set.
+# They exist only for the offline tests; pinning from a fork is not supported.
 printf 'repo=%s\npath=%s\ntag=%s\ncommit=%s\nsha256=%s\n' \
   "$REPO_SLUG" "$SCHEMA_PATH" "$tag" "$commit" "$sha256" >"$source_tmp"
 

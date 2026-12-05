@@ -667,8 +667,10 @@ lacylights-go schema in `schema/lacylights-go.graphql`. It skips
 files, so do not put hand-written operations there. `schema/SOURCE` records
 which go release (tag and commit) the copy came from, plus its sha256.
 
-- **What it checks:** that every field, argument and variable type used in an
-  operation exists in the go schema.
+- **What it checks:** every operation must pass the standard GraphQL
+  validation rules against the go schema. For example, every field, argument
+  and variable type must exist, every variable must be declared and used, and
+  every fragment must be known (see "Fragments" below for one exception).
 - **What it does not check:** setting keys and the hand-written TypeScript
   return types. The contract tests cover those.
 - **How operations are found:** an operation must be a template string that
