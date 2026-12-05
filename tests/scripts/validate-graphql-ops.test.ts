@@ -477,6 +477,130 @@ describe('validate-graphql-ops', () => {
     }
   });
 
+  it('does not check backtick pieces inside an operation on their own', () => {
+    const src = [
+      'export function op(sub: boolean): string {',
+      '  return `${sub ? `subscription` : `query`} S { projects { id } }`;',
+      '}',
+      '',
+    ].join('\n');
+    const ops = extractOperations('src/x.ts', src);
+    expect(ops).toHaveLength(1);
+    expect(ops[0].variants).toEqual([
+      'subscription S { projects { id } }',
+      'query S { projects { id } }',
+    ]);
+
+    // Inside a template that is not an operation, an operation is still found.
+    const inLog = extractOperations(
+      'src/x.ts',
+      'console.log(`sent ${`query X { projects { id } }`}`);',
+    );
+    expect(inLog).toHaveLength(1);
+    expect(inLog[0].variants).toEqual(['query X { projects { id } }']);
+
+    // The real run counts one operation and passes.
+    const root = makeRoot({
+      'src/x.ts': 'export const q = `${1 > 0 ? `query` : `query`} Q { projects { id } }`;\n',
+    });
+    const run = runValidation({ rootDir: root });
+    expect(run.lines.filter((l) => !l.startsWith('Checked '))).toEqual([]);
+    expect(run.exitCode).toBe(0);
+    expect(run.operationCount).toBe(1);
+    expect(run.documentCount).toBe(2);
+  });
+
+  it('only joins + as text when one side is a string', () => {
+    const one = (decls: string, piece: string): ExtractedOperation => {
+      const ops = extractOperations(
+        'src/x.ts',
+        `${decls} function f(c: boolean) { return \`query Q { a(n: \${${piece}}) }\`; }`,
+      );
+      expect(ops).toHaveLength(1);
+      return ops[0];
+    };
+    // Number + number is addition in JavaScript, so it is not filled in as text.
+    for (const piece of ['1 + 2', '0.5 + 0.5', 'ON + 1', 'N', '(c ? "a" : 1) + 1']) {
+      const op = one('const ON = true; const N = 25 + 25;', piece);
+      expect(op.unresolved).toBe(piece);
+      expect(op.variants).toEqual([]);
+    }
+    // With a string on one side, + joins text (as JavaScript does).
+    expect(one('const N = 5;', '"a" + 1').variants).toEqual(['query Q { a(n: a1) }']);
+    expect(one('const N = 5;', 'N + "0"').variants).toEqual(['query Q { a(n: 50) }']);
+    expect(one('const N = 5;', '"x" + 1 + 2').variants).toEqual(['query Q { a(n: x12) }']);
+    expect(one('const N = 5;', '(c ? "a" : 1) + "b"').variants).toEqual([
+      'query Q { a(n: ab) }',
+      'query Q { a(n: 1b) }',
+    ]);
+  });
+
+  it('says when an operation has too many variants', () => {
+    const pieces = Array.from({ length: 11 }, () => "${c ? 'id' : 'name'}").join(' ');
+    const src =
+      'export function f(c: boolean) { ' + `return \`query Q { projects { ${pieces} } }\`; }\n`;
+    const [op] = extractOperations('src/x.ts', src);
+    expect(op.variants).toEqual([]);
+    expect(op.unresolved).toBe("c ? 'id' : 'name'");
+    expect(op.tooManyVariants).toBe(true);
+
+    // 10 pieces is 1024 variants: still fine.
+    const ten = Array.from({ length: 10 }, () => "${c ? 'id' : 'name'}").join(' ');
+    const [ok] = extractOperations(
+      'src/x.ts',
+      `export function f(c: boolean) { return \`query Q { projects { ${ten} } }\`; }\n`,
+    );
+    expect(ok.variants).toHaveLength(1024);
+    expect(ok.tooManyVariants).toBeUndefined();
+
+    // An ordinary unresolved piece does not say "too many".
+    const [plain] = extractOperations(
+      'src/x.ts',
+      'function f(x: string) { return `query Q { ${x} }`; }',
+    );
+    expect(plain.tooManyVariants).toBeUndefined();
+
+    const run = runValidation({ rootDir: makeRoot({ 'src/x.ts': src }) });
+    expect(run.exitCode).toBe(1);
+    expect(run.unresolvedCount).toBe(1);
+    expect(run.lines).toContainEqual(
+      `UNRESOLVED src/x.ts:1 too many variants (over 1024) at interpolation \${c ? 'id' : 'name'}`,
+    );
+  });
+
+  it('scans JavaScript and other TypeScript file types in src', () => {
+    const bad = 'export const q = `query Bad { projects { bogusField } }`;\n';
+    const root = makeRoot({
+      'src/ok.ts': VALID_OP_SRC,
+      'src/a.js': bad,
+      'src/b.mjs': bad,
+      'src/c.cjs': bad,
+      'src/d.jsx': bad,
+      'src/e.tsx': bad,
+      'src/f.mts': bad,
+      'src/g.cts': bad,
+      'src/skip.d.mts': bad,
+      'src/skip.d.cts': bad,
+      'src/notes.txt': bad,
+    });
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.operationCount).toBe(8);
+    expect(run.invalidCount).toBe(7);
+    const invalidFiles = run.lines
+      .filter((l) => l.startsWith('INVALID '))
+      .map((l) => l.split(' ')[1].split(':')[0]);
+    expect(invalidFiles).toEqual([
+      'src/a.js',
+      'src/b.mjs',
+      'src/c.cjs',
+      'src/d.jsx',
+      'src/e.tsx',
+      'src/f.mts',
+      'src/g.cts',
+    ]);
+  });
+
   it('main accepts --schema with a space or =', () => {
     expect(main(['--schema', repoSchema])).toBe(0);
     expect(main(['--schema=' + repoSchema])).toBe(0);

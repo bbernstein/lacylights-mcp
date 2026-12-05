@@ -660,7 +660,8 @@ npm test
 npm run validate:graphql
 ```
 
-This checks every GraphQL operation in `src/` against a pinned copy of the
+This checks every GraphQL operation in `src/` (`.ts`, `.tsx`, `.mts`, `.cts`,
+`.js`, `.jsx`, `.mjs` and `.cjs` files) against a pinned copy of the
 lacylights-go schema in `schema/lacylights-go.graphql`. `schema/SOURCE` records
 which go release (tag and commit) the copy came from, plus its sha256.
 
@@ -672,8 +673,10 @@ which go release (tag and commit) the copy came from, plus its sha256.
   starts with `query`, `mutation`, `subscription` or `fragment`, or with a
   `${...}` piece that holds one. A `${...}` piece can be a string, number or
   `true`/`false` value, or a constant in the same file that holds one. Both
-  sides of a `? :` inside `${...}` are checked. A `${...}` piece the check
-  cannot work out is an error, not a skip.
+  sides of a `? :` inside `${...}` are checked. `+` is worked out only when
+  one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
+  `12`). A `${...}` piece the check cannot work out is an error, not a skip.
+  So is an operation with more than 1024 variants (`? :` choices multiply).
 - **Ordinary text can look like an operation:** a template such as
   `` `query failed: ${err}` `` starts with `query`, so it is checked and
   fails. Start such text with another word (for example `` `Query failed` ``).

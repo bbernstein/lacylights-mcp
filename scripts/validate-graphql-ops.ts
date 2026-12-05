@@ -3,14 +3,16 @@
  * lacylights-go schema (npm run validate:graphql).
  *
  * How it works:
- * 1. Read every src/**\/*.ts file (not .d.ts, not src/generated/) with the
- *    TypeScript parser.
+ * 1. Read every TypeScript or JavaScript file under src/ (.ts .tsx .mts .cts
+ *    .js .jsx .mjs .cjs; not .d.ts/.d.mts/.d.cts, not src/generated/) with
+ *    the TypeScript parser.
  * 2. Find template strings that start with query, mutation, subscription or
  *    fragment (or that start with ${...} and contain one of those later).
  * 3. Fill in each ${...} piece only when its text can be proven: string
  *    constants found by normal scope rules, let variables that are never
- *    written again, both sides of a ? : choice, and + of those. Anything
- *    else is reported as UNRESOLVED (an error, never a skip).
+ *    written again, number and true/false literals, both sides of a ? :
+ *    choice, and + when one side is a string. Anything else is reported as
+ *    UNRESOLVED (an error, never a skip).
  * 4. Check each resulting document with graphql-js parse + validate.
  *
  * Usage: npm run validate:graphql [-- --schema <path>]
@@ -42,6 +44,8 @@ export interface ExtractedOperation {
   variants: string[];
   /** Set (and variants = []) when an interpolation can't be resolved: the expression's source text. */
   unresolved?: string;
+  /** True when it is unresolved only because it has more than MAX_VARIANTS variants. */
+  tooManyVariants?: boolean;
 }
 
 /** Parsed contents of schema/SOURCE: where the pinned schema came from. */
@@ -75,6 +79,9 @@ const LATER_START = /\n\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
 const BLANK_HEAD = /^\s*(?:#[^\n]*\n\s*)*$/;
 /** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
 const MAX_VARIANTS = 1024;
+/** Files under src/ that can hold operations, and declaration files to skip. */
+const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const DECLARATION_EXT = /\.d\.(?:ts|mts|cts)$/;
 
 const SCHEMA_REL = 'schema/lacylights-go.graphql';
 const SOURCE_REL = 'schema/SOURCE';
@@ -83,6 +90,13 @@ const SOURCE_KEYS: (keyof SchemaSource)[] = ['repo', 'path', 'tag', 'commit', 's
 /** Internal marker: the expression's value could not be proven. */
 const UNRESOLVED = null;
 type Resolved = string[] | typeof UNRESOLVED;
+
+/** One possible value: the text a template would show, and whether it is a string. */
+interface Piece {
+  text: string;
+  isString: boolean;
+}
+type Typed = Piece[] | typeof UNRESOLVED;
 
 type Binding =
   | { kind: 'none' }
@@ -275,30 +289,54 @@ function collectVarNames(sourceFile: ts.SourceFile): Set<string> {
 }
 
 /** Template text of a numeric literal (times `sign`), or UNRESOLVED if not finite. */
-function numberText(literal: string, sign: 1 | -1): Resolved {
+function numberText(literal: string, sign: 1 | -1): Typed {
   const value = sign * Number(literal);
-  return Number.isFinite(value) ? [String(value)] : UNRESOLVED;
+  return Number.isFinite(value) ? [{ text: String(value), isString: false }] : UNRESOLVED;
 }
 
-/** Cartesian concatenation of two lists of strings, or UNRESOLVED if too big. */
-function combine(left: string[], right: string[]): Resolved {
-  if (left.length * right.length > MAX_VARIANTS) return UNRESOLVED;
-  const out: string[] = [];
-  for (const a of left) for (const b of right) out.push(a + b);
-  return out;
+function strings(values: Resolved): Typed {
+  return values === UNRESOLVED ? UNRESOLVED : values.map((text) => ({ text, isString: true }));
 }
 
 class Resolver {
   private readonly varNames: Set<string>;
   /** Declarations being resolved right now (cycle guard). */
   private readonly active = new Set<ts.VariableDeclaration>();
+  /** Set when a result went over MAX_VARIANTS (reset by resolveOperation). */
+  private overCap = false;
 
   constructor(private readonly sourceFile: ts.SourceFile) {
     this.varNames = collectVarNames(sourceFile);
   }
 
+  /** The texts `expr` can have inside a template, or UNRESOLVED. */
   resolve(expr: ts.Expression): Resolved {
-    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text];
+    const typed = this.resolveTyped(expr);
+    return typed === UNRESOLVED ? UNRESOLVED : typed.map((piece) => piece.text);
+  }
+
+  /** Resolve an operation template, and say whether a failure came from the variant cap. */
+  resolveOperation(template: ts.TemplateExpression): {
+    values: Resolved;
+    failed?: string;
+    tooManyVariants: boolean;
+  } {
+    this.overCap = false;
+    const result = this.resolveTemplate(template);
+    return { ...result, tooManyVariants: result.values === UNRESOLVED && this.overCap };
+  }
+
+  /** UNRESOLVED when `count` variants is over the cap (and remember why). */
+  private tooMany(count: number): boolean {
+    if (count <= MAX_VARIANTS) return false;
+    this.overCap = true;
+    return true;
+  }
+
+  private resolveTyped(expr: ts.Expression): Typed {
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+      return [{ text: expr.text, isString: true }];
+    }
     // Numbers and true/false become the same text JavaScript puts in a template.
     if (ts.isNumericLiteral(expr)) return numberText(expr.text, 1);
     if (
@@ -308,9 +346,9 @@ class Resolver {
     ) {
       return numberText(expr.operand.text, -1);
     }
-    if (expr.kind === ts.SyntaxKind.TrueKeyword) return ['true'];
-    if (expr.kind === ts.SyntaxKind.FalseKeyword) return ['false'];
-    if (ts.isTemplateExpression(expr)) return this.resolveTemplate(expr).values;
+    if (expr.kind === ts.SyntaxKind.TrueKeyword) return [{ text: 'true', isString: false }];
+    if (expr.kind === ts.SyntaxKind.FalseKeyword) return [{ text: 'false', isString: false }];
+    if (ts.isTemplateExpression(expr)) return strings(this.resolveTemplate(expr).values);
     if (
       ts.isParenthesizedExpression(expr) ||
       ts.isAsExpression(expr) ||
@@ -318,22 +356,31 @@ class Resolver {
       ts.isNonNullExpression(expr) ||
       ts.isSatisfiesExpression(expr)
     ) {
-      return this.resolve(expr.expression);
+      return this.resolveTyped(expr.expression);
     }
     if (ts.isConditionalExpression(expr)) {
-      const whenTrue = this.resolve(expr.whenTrue);
+      const whenTrue = this.resolveTyped(expr.whenTrue);
       if (whenTrue === UNRESOLVED) return UNRESOLVED;
-      const whenFalse = this.resolve(expr.whenFalse);
+      const whenFalse = this.resolveTyped(expr.whenFalse);
       if (whenFalse === UNRESOLVED) return UNRESOLVED;
-      if (whenTrue.length + whenFalse.length > MAX_VARIANTS) return UNRESOLVED;
+      if (this.tooMany(whenTrue.length + whenFalse.length)) return UNRESOLVED;
       return [...whenTrue, ...whenFalse];
     }
     if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-      const left = this.resolve(expr.left);
+      const left = this.resolveTyped(expr.left);
       if (left === UNRESOLVED) return UNRESOLVED;
-      const right = this.resolve(expr.right);
+      const right = this.resolveTyped(expr.right);
       if (right === UNRESOLVED) return UNRESOLVED;
-      return combine(left, right);
+      if (this.tooMany(left.length * right.length)) return UNRESOLVED;
+      const out: Piece[] = [];
+      for (const a of left) {
+        for (const b of right) {
+          // Without a string on either side, + adds numbers (1 + 2 is 3, not 12).
+          if (!a.isString && !b.isString) return UNRESOLVED;
+          out.push({ text: a.text + b.text, isString: true });
+        }
+      }
+      return out;
     }
     if (ts.isIdentifier(expr)) return this.lookup(expr);
     return UNRESOLVED;
@@ -347,16 +394,17 @@ class Resolver {
     let values: string[] = [template.head.text];
     for (const span of template.templateSpans) {
       const part = this.resolve(span.expression);
-      const next = part === UNRESOLVED ? UNRESOLVED : combine(values, part);
-      if (next === UNRESOLVED) {
+      if (part === UNRESOLVED || this.tooMany(values.length * part.length)) {
         return { values: UNRESOLVED, failed: span.expression.getText(this.sourceFile) };
       }
-      values = next.map((v) => v + span.literal.text);
+      const next: string[] = [];
+      for (const a of values) for (const b of part) next.push(a + b + span.literal.text);
+      values = next;
     }
     return { values };
   }
 
-  private lookup(id: ts.Identifier): Resolved {
+  private lookup(id: ts.Identifier): Typed {
     const name = id.text;
     if (this.varNames.has(name)) return UNRESOLVED;
     for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
@@ -369,7 +417,7 @@ class Resolver {
       if (this.active.has(decl)) return UNRESOLVED;
       this.active.add(decl);
       try {
-        return this.resolve(decl.initializer);
+        return this.resolveTyped(decl.initializer);
       } finally {
         this.active.delete(decl);
       }
@@ -405,12 +453,18 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
     ) {
       operations.push({ file, line: lineOf(node), variants: [node.text] });
     } else if (ts.isTemplateExpression(node) && isOperation(node)) {
-      const { values, failed } = resolver.resolveTemplate(node);
+      const { values, failed, tooManyVariants } = resolver.resolveOperation(node);
       if (values === UNRESOLVED) {
-        operations.push({ file, line: lineOf(node), variants: [], unresolved: failed ?? '' });
+        const unresolved = failed ?? '';
+        const op: ExtractedOperation = { file, line: lineOf(node), variants: [], unresolved };
+        if (tooManyVariants) op.tooManyVariants = true;
+        operations.push(op);
       } else {
         operations.push({ file, line: lineOf(node), variants: values });
       }
+      // Templates inside its ${...} pieces (`${a ? `query` : `mutation`} ...`) are
+      // parts of this operation, already checked in its variants: not operations.
+      return;
     }
     ts.forEachChild(node, visit);
   };
@@ -492,7 +546,7 @@ export function checkSchemaSource(
   return { source };
 }
 
-/** Every .ts file under <rootDir>/src (sorted), minus .d.ts and src/generated/. */
+/** Every source file under <rootDir>/src (sorted), minus declaration files and src/generated/. */
 function listSourceFiles(rootDir: string): string[] {
   const out: string[] = [];
   const walk = (relDir: string): void => {
@@ -507,7 +561,7 @@ function listSourceFiles(rootDir: string): string[] {
       const rel = `${relDir}/${entry.name}`;
       if (entry.isDirectory()) {
         if (rel !== 'src/generated') walk(rel);
-      } else if (entry.isFile() && rel.endsWith('.ts') && !rel.endsWith('.d.ts')) {
+      } else if (entry.isFile() && SOURCE_EXT.test(rel) && !DECLARATION_EXT.test(rel)) {
         out.push(rel);
       }
     }
@@ -563,9 +617,10 @@ export function runValidation(opts: { rootDir: string; schemaPath?: string }): R
       operationCount += 1;
       if (op.unresolved !== undefined) {
         unresolvedCount += 1;
-        lines.push(
-          `UNRESOLVED ${op.file}:${op.line} cannot resolve interpolation \${${op.unresolved}}`,
-        );
+        const why = op.tooManyVariants
+          ? `too many variants (over ${MAX_VARIANTS}) at interpolation`
+          : 'cannot resolve interpolation';
+        lines.push(`UNRESOLVED ${op.file}:${op.line} ${why} \${${op.unresolved}}`);
         continue;
       }
       op.variants.forEach((variant, index) => {
