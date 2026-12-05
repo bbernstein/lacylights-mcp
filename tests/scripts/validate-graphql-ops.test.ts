@@ -1,0 +1,427 @@
+/**
+ * Tests for scripts/validate-graphql-ops.ts (npm run validate:graphql).
+ *
+ * The validator finds every GraphQL operation template in src/**\/*.ts,
+ * fills in the ${...} pieces it can prove, and checks each resulting
+ * document against the vendored lacylights-go schema. Anything it cannot
+ * fill in is an error, never a skip.
+ */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { buildSchema, GraphQLSchema } from 'graphql';
+import {
+  ExtractedOperation,
+  extractOperations,
+  main,
+  runValidation,
+  validateDocument,
+} from '../../scripts/validate-graphql-ops';
+
+const repoRoot = path.resolve(__dirname, '..', '..');
+const repoSchema = path.join(repoRoot, 'schema', 'lacylights-go.graphql');
+const repoSource = path.join(repoRoot, 'schema', 'SOURCE');
+const repoClient = path.join(repoRoot, 'src', 'services', 'graphql-client-simple.ts');
+
+let schema: GraphQLSchema;
+
+beforeAll(() => {
+  schema = buildSchema(fs.readFileSync(repoSchema, 'utf8'));
+});
+
+const tempDirs: string[] = [];
+
+function makeTemp(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gql-ops-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A temp repo root with schema/ copied from this repo and the given files. */
+function makeRoot(files: Record<string, string>, withSchema = true): string {
+  const root = makeTemp();
+  if (withSchema) {
+    fs.mkdirSync(path.join(root, 'schema'));
+    fs.copyFileSync(repoSchema, path.join(root, 'schema', 'lacylights-go.graphql'));
+    fs.copyFileSync(repoSource, path.join(root, 'schema', 'SOURCE'));
+  }
+  for (const [rel, text] of Object.entries(files)) {
+    const full = path.join(root, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text);
+  }
+  return root;
+}
+
+interface Checked {
+  op: ExtractedOperation;
+  messages: string[][];
+}
+
+function check(src: string): Checked[] {
+  return extractOperations('src/x.ts', src).map((op) => ({
+    op,
+    messages: op.variants.map((v) => validateDocument(schema, v)),
+  }));
+}
+
+/** 1-based line of the first occurrence of `needle` in `text`. */
+function lineOf(text: string, needle: string): number {
+  const index = text.indexOf(needle);
+  if (index < 0) throw new Error(`needle not found: ${needle}`);
+  return text.slice(0, index).split('\n').length;
+}
+
+const VALID_OP_SRC = 'export const q = `query GetProjects { projects { id name } }`;\n';
+
+describe('validate-graphql-ops', () => {
+  it('accepts a valid operation', () => {
+    const result = check('const q = `query GetProjects { projects { id name } }`;');
+    expect(result).toHaveLength(1);
+    expect(result[0].op.variants).toHaveLength(1);
+    expect(result[0].op.unresolved).toBeUndefined();
+    expect(result[0].messages).toEqual([[]]);
+    expect(result[0].op.file).toBe('src/x.ts');
+    expect(result[0].op.line).toBe(1);
+  });
+
+  it('reports an unknown field on BulkDeleteResult', () => {
+    const result = check(
+      'const q = `mutation B($ids: [ID!]!) { bulkDeleteFixtures(fixtureIds: $ids) { successCount } }`;',
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].messages[0].join('\n')).toContain(
+      'Cannot query field "successCount" on type "BulkDeleteResult"',
+    );
+  });
+
+  it('reports an unknown mutation', () => {
+    const result = check('const q = `mutation S { setSetting(key: "a", value: "b") }`;');
+    expect(result).toHaveLength(1);
+    expect(result[0].messages[0].join('\n')).toContain(
+      'Cannot query field "setSetting" on type "Mutation"',
+    );
+  });
+
+  it('reports Device.lastSeen', () => {
+    const result = check(
+      'const q = `query C($f: String!) { checkDevice(fingerprint: $f) { device { lastSeen } } }`;',
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].messages[0].join('\n')).toContain(
+      'Cannot query field "lastSeen" on type "Device"',
+    );
+  });
+
+  it('resolves a const interpolation', () => {
+    const result = check(
+      ['const SEL = `id name`;', 'const q = `query P { projects { ${SEL} } }`;'].join('\n'),
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].op.variants).toEqual(['query P { projects { id name } }']);
+    expect(result[0].messages).toEqual([[]]);
+  });
+
+  it('validates both sides of a conditional', () => {
+    const src = [
+      'export function build(withSource: boolean): string {',
+      '  const extra = withSource ? `\\n source` : `\\n bogusField`;',
+      '  return `query D { fixtureDefinitions { id isBuiltIn${extra} } }`;',
+      '}',
+      '',
+    ].join('\n');
+    const result = check(src);
+    expect(result).toHaveLength(1);
+    expect(result[0].op.variants).toHaveLength(2);
+    expect(result[0].messages[0]).toEqual([]);
+    expect(result[0].messages[1].join('\n')).toContain(
+      'Cannot query field "bogusField" on type "FixtureDefinition"',
+    );
+
+    const root = makeRoot({ 'src/x.ts': src });
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.operationCount).toBe(1);
+    expect(run.documentCount).toBe(2);
+    expect(run.invalidCount).toBe(1);
+    const line = lineOf(src, '`query D');
+    expect(run.lines).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^INVALID src/x\\.ts:${line} \\[variant 2/2\\] .*bogusField`),
+      ),
+    );
+    expect(run.lines.some((l) => l.includes('[variant 1/2]'))).toBe(false);
+  });
+
+  it('reports an unresolvable interpolation', () => {
+    const result = check('function f(field: string) { return `query Q { projects { ${field} } }`; }');
+    expect(result).toHaveLength(1);
+    expect(result[0].op.unresolved).toBe('field');
+    expect(result[0].op.variants).toEqual([]);
+  });
+
+  it('resolves identifiers by lexical scope', () => {
+    const src = [
+      'function a() {',
+      '  const selection = `id name`;',
+      '  return `query Q1 { projects { ${selection} } }`;',
+      '}',
+      'function b() {',
+      '  const selection = `bogusField`;',
+      '  return `query Q2 { projects { ${selection} } }`;',
+      '}',
+    ].join('\n');
+    const result = check(src);
+    expect(result).toHaveLength(2);
+    expect(result[0].op.variants).toEqual(['query Q1 { projects { id name } }']);
+    expect(result[0].messages).toEqual([[]]);
+    expect(result[1].op.variants).toEqual(['query Q2 { projects { bogusField } }']);
+    expect(result[1].messages[0].join('\n')).toContain(
+      'Cannot query field "bogusField" on type "Project"',
+    );
+  });
+
+  it('reports a reassigned let as unresolved', () => {
+    const reassigned = check(
+      [
+        'let sel = `id`;',
+        'sel = `bogus`;',
+        'const q = `query Q { projects { ${sel} } }`;',
+      ].join('\n'),
+    );
+    expect(reassigned).toHaveLength(1);
+    expect(reassigned[0].op.unresolved).toBe('sel');
+    expect(reassigned[0].op.variants).toEqual([]);
+
+    const destructured = check(
+      [
+        'let sel2 = `id`;',
+        '[sel2] = [`bogus`];',
+        'const q = `query Q { projects { ${sel2} } }`;',
+      ].join('\n'),
+    );
+    expect(destructured).toHaveLength(1);
+    expect(destructured[0].op.unresolved).toBe('sel2');
+    expect(destructured[0].op.variants).toEqual([]);
+
+    const untouched = check(
+      ['let sel3 = `id name`;', 'const q = `query Q { projects { ${sel3} } }`;'].join('\n'),
+    );
+    expect(untouched).toHaveLength(1);
+    expect(untouched[0].op.unresolved).toBeUndefined();
+    expect(untouched[0].op.variants).toEqual(['query Q { projects { id name } }']);
+    expect(untouched[0].messages).toEqual([[]]);
+  });
+
+  it('reports parameters and property access as unresolved', () => {
+    const result = check(
+      [
+        'class C {',
+        '  sel = `id`;',
+        '  q() { return `query Q1 { projects { ${this.sel} } }`; }',
+        '}',
+        'const obj = { sel: `id` };',
+        'const q2 = `query Q2 { projects { ${obj.sel} } }`;',
+      ].join('\n'),
+    );
+    expect(result).toHaveLength(2);
+    expect(result[0].op.unresolved).toBe('this.sel');
+    expect(result[0].op.variants).toEqual([]);
+    expect(result[1].op.unresolved).toBe('obj.sel');
+    expect(result[1].op.variants).toEqual([]);
+  });
+
+  it('ignores non-GraphQL templates', () => {
+    const result = check(
+      [
+        'function m(f: string, t: string, x: string) {',
+        '  const a = `Cannot query field "${f}" on type "${t}"`;',
+        '  const b = `querying ${x}`;',
+        '  return a + b;',
+        '}',
+      ].join('\n'),
+    );
+    expect(result).toHaveLength(0);
+  });
+
+  it('validates fragment-only documents without the unused-fragment rule', () => {
+    const good = check('const F = `fragment F on Project { id name }`;');
+    expect(good).toHaveLength(1);
+    expect(good[0].messages).toEqual([[]]);
+
+    const bad = check('const G = `fragment G on Project { bogusField }`;');
+    expect(bad).toHaveLength(1);
+    expect(bad[0].messages[0].join('\n')).toContain(
+      'Cannot query field "bogusField" on type "Project"',
+    );
+  });
+
+  it('fails when no operations are found', () => {
+    const root = makeRoot({ 'src/a.ts': 'export const x = 1;\n' });
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.operationCount).toBe(0);
+    expect(run.lines).toContain('ERROR no GraphQL operations found in src/');
+  });
+
+  it('fails on a sha256 mismatch', () => {
+    const root = makeRoot({ 'src/ok.ts': VALID_OP_SRC });
+    fs.appendFileSync(path.join(root, 'schema', 'lacylights-go.graphql'), '\n');
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.lines.some((l) => l.startsWith('ERROR schema/lacylights-go.graphql sha256 '))).toBe(
+      true,
+    );
+
+    const noSource = makeRoot({ 'src/ok.ts': VALID_OP_SRC });
+    fs.rmSync(path.join(noSource, 'schema', 'SOURCE'));
+    const run2 = runValidation({ rootDir: noSource });
+    expect(run2.exitCode).toBe(1);
+    expect(run2.lines.some((l) => l.startsWith('ERROR schema/SOURCE: '))).toBe(true);
+  });
+
+  it('skips the SOURCE check with --schema', () => {
+    const root = makeRoot({ 'src/ok.ts': VALID_OP_SRC });
+    fs.appendFileSync(path.join(root, 'schema', 'lacylights-go.graphql'), '\n');
+    const run = runValidation({ rootDir: root, schemaPath: repoSchema });
+    expect(run.exitCode).toBe(0);
+    expect(run.lines.some((l) => l.includes('sha256'))).toBe(false);
+    expect(run.lines[run.lines.length - 1]).toMatch(/\(--schema override\): 0 invalid, 0 unresolved$/);
+  });
+
+  it('excludes src/generated and .d.ts files', () => {
+    const bad = 'export const q = `query Bad { projects { bogusField } }`;\n';
+    const root = makeRoot({
+      'src/generated/g.ts': bad,
+      'src/t.d.ts': bad,
+      'src/ok.ts': VALID_OP_SRC,
+    });
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(0);
+    expect(run.operationCount).toBe(1);
+  });
+
+  it('scans src from the repo root, not the current directory', () => {
+    const originalCwd = process.cwd();
+    const emptyDir = makeTemp();
+    const root = makeRoot({ 'src/ok.ts': VALID_OP_SRC });
+    try {
+      process.chdir(emptyDir);
+      // (a) runValidation uses the root it is given.
+      const run = runValidation({ rootDir: root });
+      expect(run.exitCode).toBe(0);
+      expect(run.operationCount).toBe(1);
+      // (b) main finds the repo from the script's own location.
+      expect(main([])).toBe(0);
+      // (c) a relative --schema is resolved from the current directory.
+      expect(main(['--schema', path.relative(process.cwd(), repoSchema)])).toBe(0);
+      // (d) The path above can climb all the way to "/", where it also works
+      // from the repo root. A plain name that only exists in the current
+      // directory tells the two apart.
+      fs.copyFileSync(repoSchema, path.join(emptyDir, 'cwd-only-schema.graphql'));
+      expect(main(['--schema', 'cwd-only-schema.graphql'])).toBe(0);
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  it('reports shadowing bindings as unresolved', () => {
+    const result = check(
+      [
+        'const sel = `id`;',
+        'function f1() {',
+        '  for (const sel of [`bogusField`]) { const q = `query Q1 { projects { ${sel} } }`; }',
+        '}',
+        'function f2() {',
+        '  try {} catch (sel) { const q = `query Q2 { projects { ${sel} } }`; }',
+        '}',
+        'function f3(obj: { sel: string }) {',
+        '  const { sel } = obj;',
+        '  const q = `query Q3 { projects { ${sel} } }`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(result).toHaveLength(3);
+    for (const r of result) {
+      expect(r.op.unresolved).toBe('sel');
+      expect(r.op.variants).toEqual([]);
+    }
+  });
+
+  it('detects an operation that starts with an interpolation', () => {
+    const good = check(
+      [
+        'const FRAG = `fragment PF on Project { id }`;',
+        'const q = `${FRAG}\\n query Q { projects { ...PF } }`;',
+      ].join('\n'),
+    );
+    expect(good).toHaveLength(2);
+    const query = good[1];
+    expect(query.op.variants).toHaveLength(1);
+    expect(query.op.variants[0]).toContain('fragment PF on Project { id }');
+    expect(query.op.variants[0]).toContain('query Q { projects { ...PF } }');
+    expect(query.messages).toEqual([[]]);
+
+    const bad = check(
+      [
+        'const FRAG = `fragment PF on Project { id }`;',
+        'const q = `${FRAG}\\n query Q { projects { ...PF bogusField } }`;',
+      ].join('\n'),
+    );
+    expect(bad).toHaveLength(2);
+    expect(bad[1].messages[0].join('\n')).toContain(
+      'Cannot query field "bogusField" on type "Project"',
+    );
+  });
+
+  it('reports a constant cycle as unresolved', () => {
+    const src = [
+      'const a = `${b}`;',
+      'const b = `${a}`;',
+      'const q = `query Q { projects { ${a} } }`;',
+    ].join('\n');
+    let ops: ExtractedOperation[] = [];
+    expect(() => {
+      ops = extractOperations('src/x.ts', src);
+    }).not.toThrow();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].unresolved).toBeDefined();
+    expect(ops[0].variants).toEqual([]);
+  });
+
+  it('main accepts --schema with a space or =', () => {
+    expect(main(['--schema', repoSchema])).toBe(0);
+    expect(main(['--schema=' + repoSchema])).toBe(0);
+    expect(main(['--bogus'])).toBe(2);
+    expect(main(['--schema'])).toBe(2);
+  });
+
+  it('the real client is valid against the pin', () => {
+    const run = runValidation({ rootDir: repoRoot });
+    expect(run.lines.filter((l) => !l.startsWith('Checked '))).toEqual([]);
+    expect(run.exitCode).toBe(0);
+    expect(run.invalidCount).toBe(0);
+    expect(run.unresolvedCount).toBe(0);
+    expect(run.operationCount).toBeGreaterThan(0);
+  });
+
+  it('the real client with the old bugs fails', () => {
+    const client = fs
+      .readFileSync(repoClient, 'utf8')
+      .replace(/^(\s*)lastSeenAt$/gm, '$1lastSeen')
+      .replace(/^(\s*)deletedCount$/gm, '$1successCount');
+    const root = makeRoot({ 'src/services/graphql-client-simple.ts': client });
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    const all = run.lines.join('\n');
+    expect(all).toContain('Cannot query field "successCount" on type "BulkDeleteResult"');
+    expect(all).toContain('Cannot query field "lastSeen" on type "Device"');
+    expect(run.invalidCount).toBe(9);
+  });
+});

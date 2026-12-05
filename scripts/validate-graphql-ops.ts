@@ -1,0 +1,602 @@
+/**
+ * Check every GraphQL operation this MCP server sends against the vendored
+ * lacylights-go schema (npm run validate:graphql).
+ *
+ * How it works:
+ * 1. Read every src/**\/*.ts file (not .d.ts, not src/generated/) with the
+ *    TypeScript parser.
+ * 2. Find template strings that start with query, mutation, subscription or
+ *    fragment (or that start with ${...} and contain one of those later).
+ * 3. Fill in each ${...} piece only when its text can be proven: string
+ *    constants found by normal scope rules, let variables that are never
+ *    written again, both sides of a ? : choice, and + of those. Anything
+ *    else is reported as UNRESOLVED (an error, never a skip).
+ * 4. Check each resulting document with graphql-js parse + validate.
+ *
+ * Usage: npm run validate:graphql [-- --schema <path>]
+ * Without --schema the vendored schema is used and schema/SOURCE's sha256 is
+ * checked against it first. Exit codes: 0 ok, 1 problems found, 2 bad args.
+ */
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as ts from 'typescript';
+import {
+  buildSchema,
+  GraphQLError,
+  GraphQLSchema,
+  Kind,
+  NoUnusedFragmentsRule,
+  parse,
+  specifiedRules,
+  validate,
+} from 'graphql';
+
+export interface ExtractedOperation {
+  /** Path as passed in (runValidation passes repo-relative paths). */
+  file: string;
+  /** 1-based line of the template's opening backtick. */
+  line: number;
+  /** Every fully resolved document text (length >= 1 when resolved). */
+  variants: string[];
+  /** Set (and variants = []) when an interpolation can't be resolved: the expression's source text. */
+  unresolved?: string;
+}
+
+export interface SchemaSource {
+  repo: string;
+  path: string;
+  tag: string;
+  commit: string;
+  sha256: string;
+}
+
+export interface RunResult {
+  exitCode: number;
+  lines: string[];
+  operationCount: number;
+  documentCount: number;
+  invalidCount: number;
+  unresolvedCount: number;
+}
+
+/** A template head that starts an operation (comments before it are allowed). */
+const START = /^\s*(?:#[^\n]*\n\s*)*(query|mutation|subscription|fragment)\b/;
+/** A later line in a ${...}-first template that starts a named operation. */
+const LATER_START = /(?:^|\n)\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
+/** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
+const MAX_VARIANTS = 1024;
+
+const SCHEMA_REL = 'schema/lacylights-go.graphql';
+const SOURCE_REL = 'schema/SOURCE';
+const SOURCE_KEYS: (keyof SchemaSource)[] = ['repo', 'path', 'tag', 'commit', 'sha256'];
+
+/** Internal marker: the expression's value could not be proven. */
+const UNRESOLVED = null;
+type Resolved = string[] | typeof UNRESOLVED;
+
+type Binding =
+  | { kind: 'none' }
+  | { kind: 'unresolved' }
+  | { kind: 'const' | 'let'; decl: ts.VariableDeclaration; scope: ts.Node };
+
+/** Names declared somewhere in a binding name (simple identifier or pattern). */
+function bindingNames(name: ts.BindingName): string[] {
+  if (ts.isIdentifier(name)) return [name.text];
+  const out: string[] = [];
+  for (const element of name.elements) {
+    if (ts.isBindingElement(element)) out.push(...bindingNames(element.name));
+  }
+  return out;
+}
+
+/** 'const', 'let' or 'other' (var, using, await using). */
+function declarationKind(list: ts.VariableDeclarationList): 'const' | 'let' | 'other' {
+  const scoped = list.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const | ts.NodeFlags.Using);
+  if (scoped === ts.NodeFlags.Const) return 'const';
+  if (scoped === ts.NodeFlags.Let) return 'let';
+  return 'other';
+}
+
+/** Look for a binding of `name` among a scope's direct statements. */
+function bindingInStatements(
+  statements: readonly ts.Statement[],
+  name: string,
+  scope: ts.Node,
+  isSourceFile: boolean,
+): Binding {
+  for (const statement of statements) {
+    if (ts.isVariableStatement(statement)) {
+      const list = statement.declarationList;
+      for (const decl of list.declarations) {
+        if (ts.isIdentifier(decl.name)) {
+          if (decl.name.text !== name) continue;
+          const kind = declarationKind(list);
+          if (kind === 'other') return { kind: 'unresolved' };
+          return { kind, decl, scope };
+        }
+        if (bindingNames(decl.name).includes(name)) return { kind: 'unresolved' };
+      }
+    } else if (
+      (ts.isFunctionDeclaration(statement) ||
+        ts.isClassDeclaration(statement) ||
+        ts.isEnumDeclaration(statement) ||
+        ts.isModuleDeclaration(statement)) &&
+      statement.name &&
+      ts.isIdentifier(statement.name) &&
+      statement.name.text === name
+    ) {
+      return { kind: 'unresolved' };
+    } else if (isSourceFile && importBinds(statement, name)) {
+      return { kind: 'unresolved' };
+    }
+  }
+  return { kind: 'none' };
+}
+
+function importBinds(statement: ts.Statement, name: string): boolean {
+  if (ts.isImportEqualsDeclaration(statement)) return statement.name.text === name;
+  if (!ts.isImportDeclaration(statement) || !statement.importClause) return false;
+  const clause = statement.importClause;
+  if (clause.name && clause.name.text === name) return true;
+  const bindings = clause.namedBindings;
+  if (!bindings) return false;
+  if (ts.isNamespaceImport(bindings)) return bindings.name.text === name;
+  return bindings.elements.some((e) => e.name.text === name);
+}
+
+/** The binding of `name` that `scope` itself introduces, if any. */
+function bindingAt(scope: ts.Node, name: string): Binding {
+  if (ts.isSourceFile(scope)) return bindingInStatements(scope.statements, name, scope, true);
+  if (ts.isBlock(scope) || ts.isModuleBlock(scope)) {
+    return bindingInStatements(scope.statements, name, scope, false);
+  }
+  if (ts.isCaseBlock(scope)) {
+    const statements = scope.clauses.flatMap((clause) => [...clause.statements]);
+    return bindingInStatements(statements, name, scope, false);
+  }
+  if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
+    const init = scope.initializer;
+    if (init && ts.isVariableDeclarationList(init)) {
+      for (const decl of init.declarations) {
+        if (bindingNames(decl.name).includes(name)) return { kind: 'unresolved' };
+      }
+    }
+    return { kind: 'none' };
+  }
+  if (ts.isCatchClause(scope)) {
+    const v = scope.variableDeclaration;
+    if (v && bindingNames(v.name).includes(name)) return { kind: 'unresolved' };
+    return { kind: 'none' };
+  }
+  if (ts.isFunctionLike(scope)) {
+    for (const param of scope.parameters) {
+      if (bindingNames(param.name).includes(name)) return { kind: 'unresolved' };
+    }
+    // A named function expression binds its own name inside its body.
+    if (ts.isFunctionExpression(scope) && scope.name && scope.name.text === name) {
+      return { kind: 'unresolved' };
+    }
+    return { kind: 'none' };
+  }
+  if (ts.isClassExpression(scope) && scope.name && scope.name.text === name) {
+    return { kind: 'unresolved' };
+  }
+  return { kind: 'none' };
+}
+
+/** True when `node` (an assignment target) mentions an identifier called `name`. */
+function targetMentions(node: ts.Node, name: string): boolean {
+  if (ts.isIdentifier(node)) return node.text === name;
+  if (ts.isParenthesizedExpression(node)) return targetMentions(node.expression, name);
+  if (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) {
+    // Destructuring assignment: any identifier with that name inside counts
+    // (conservative: a default value or computed key also counts).
+    let found = false;
+    const visit = (n: ts.Node): void => {
+      if (found) return;
+      if (ts.isIdentifier(n) && n.text === name) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(node);
+    return found;
+  }
+  return false;
+}
+
+/** True when anything inside `container` writes to a variable called `name`. */
+function hasWrite(container: ts.Node, name: string): boolean {
+  let found = false;
+  const visit = (n: ts.Node): void => {
+    if (found) return;
+    if (
+      ts.isBinaryExpression(n) &&
+      n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      n.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+      targetMentions(n.left, name)
+    ) {
+      found = true;
+      return;
+    }
+    if (
+      (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
+      (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) &&
+      targetMentions(n.operand, name)
+    ) {
+      found = true;
+      return;
+    }
+    if (
+      (ts.isForOfStatement(n) || ts.isForInStatement(n)) &&
+      !ts.isVariableDeclarationList(n.initializer) &&
+      targetMentions(n.initializer, name)
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(container);
+  return found;
+}
+
+/** Every name declared with `var` (or using) anywhere in the file. */
+function collectVarNames(sourceFile: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isVariableDeclarationList(n) && declarationKind(n) === 'other') {
+      for (const decl of n.declarations) bindingNames(decl.name).forEach((x) => names.add(x));
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sourceFile);
+  return names;
+}
+
+/** Cartesian concatenation of two lists of strings, or UNRESOLVED if too big. */
+function combine(left: string[], right: string[]): Resolved {
+  if (left.length * right.length > MAX_VARIANTS) return UNRESOLVED;
+  const out: string[] = [];
+  for (const a of left) for (const b of right) out.push(a + b);
+  return out;
+}
+
+class Resolver {
+  private readonly varNames: Set<string>;
+  /** Declarations being resolved right now (cycle guard). */
+  private readonly active = new Set<ts.VariableDeclaration>();
+
+  constructor(private readonly sourceFile: ts.SourceFile) {
+    this.varNames = collectVarNames(sourceFile);
+  }
+
+  resolve(expr: ts.Expression): Resolved {
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text];
+    if (ts.isTemplateExpression(expr)) return this.resolveTemplate(expr).values;
+    if (
+      ts.isParenthesizedExpression(expr) ||
+      ts.isAsExpression(expr) ||
+      ts.isTypeAssertionExpression(expr) ||
+      ts.isNonNullExpression(expr) ||
+      ts.isSatisfiesExpression(expr)
+    ) {
+      return this.resolve(expr.expression);
+    }
+    if (ts.isConditionalExpression(expr)) {
+      const whenTrue = this.resolve(expr.whenTrue);
+      if (whenTrue === UNRESOLVED) return UNRESOLVED;
+      const whenFalse = this.resolve(expr.whenFalse);
+      if (whenFalse === UNRESOLVED) return UNRESOLVED;
+      if (whenTrue.length + whenFalse.length > MAX_VARIANTS) return UNRESOLVED;
+      return [...whenTrue, ...whenFalse];
+    }
+    if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = this.resolve(expr.left);
+      if (left === UNRESOLVED) return UNRESOLVED;
+      const right = this.resolve(expr.right);
+      if (right === UNRESOLVED) return UNRESOLVED;
+      return combine(left, right);
+    }
+    if (ts.isIdentifier(expr)) return this.lookup(expr);
+    return UNRESOLVED;
+  }
+
+  /**
+   * Resolve a template span by span. On failure, `failed` is the source text
+   * of the first ${...} expression that could not be resolved.
+   */
+  resolveTemplate(template: ts.TemplateExpression): { values: Resolved; failed?: string } {
+    let values: string[] = [template.head.text];
+    for (const span of template.templateSpans) {
+      const part = this.resolve(span.expression);
+      const next = part === UNRESOLVED ? UNRESOLVED : combine(values, part);
+      if (next === UNRESOLVED) {
+        return { values: UNRESOLVED, failed: span.expression.getText(this.sourceFile) };
+      }
+      values = next.map((v) => v + span.literal.text);
+    }
+    return { values };
+  }
+
+  private lookup(id: ts.Identifier): Resolved {
+    const name = id.text;
+    if (this.varNames.has(name)) return UNRESOLVED;
+    for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
+      const binding = bindingAt(scope, name);
+      if (binding.kind === 'none') continue;
+      if (binding.kind === 'unresolved') return UNRESOLVED;
+      const { decl } = binding;
+      if (!decl.initializer) return UNRESOLVED;
+      if (binding.kind === 'let' && hasWrite(binding.scope, name)) return UNRESOLVED;
+      if (this.active.has(decl)) return UNRESOLVED;
+      this.active.add(decl);
+      try {
+        return this.resolve(decl.initializer);
+      } finally {
+        this.active.delete(decl);
+      }
+    }
+    return UNRESOLVED; // a global, or not declared in this file
+  }
+}
+
+/** Find every GraphQL operation template in one TypeScript file. */
+export function extractOperations(file: string, sourceText: string): ExtractedOperation[] {
+  const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true);
+  const resolver = new Resolver(sourceFile);
+  const operations: ExtractedOperation[] = [];
+  const lineOf = (node: ts.Node): number =>
+    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+
+  const isOperation = (node: ts.TemplateExpression): boolean => {
+    if (START.test(node.head.text)) return true;
+    if (!/^\s*$/.test(node.head.text)) return false;
+    // Starts with ${...}: an operation when that piece starts one, or when a
+    // later literal line starts a named operation.
+    const first = resolver.resolve(node.templateSpans[0].expression);
+    if (first !== UNRESOLVED && first.some((v) => START.test(v))) return true;
+    return node.templateSpans.some((span) => LATER_START.test(span.literal.text));
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isNoSubstitutionTemplateLiteral(node) && START.test(node.text)) {
+      operations.push({ file, line: lineOf(node), variants: [node.text] });
+    } else if (ts.isTemplateExpression(node) && isOperation(node)) {
+      const { values, failed } = resolver.resolveTemplate(node);
+      if (values === UNRESOLVED) {
+        operations.push({ file, line: lineOf(node), variants: [], unresolved: failed ?? '' });
+      } else {
+        operations.push({ file, line: lineOf(node), variants: values });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return operations;
+}
+
+const FRAGMENT_ONLY_RULES = specifiedRules.filter((rule) => rule !== NoUnusedFragmentsRule);
+
+/** GraphQL error messages for one document; [] when it is valid. */
+export function validateDocument(schema: GraphQLSchema, documentText: string): string[] {
+  let document;
+  try {
+    document = parse(documentText);
+  } catch (error) {
+    return [error instanceof GraphQLError ? error.message : String(error)];
+  }
+  const fragmentOnly = document.definitions.every((d) => d.kind === Kind.FRAGMENT_DEFINITION);
+  const rules = fragmentOnly ? FRAGMENT_ONLY_RULES : specifiedRules;
+  return validate(schema, document, rules).map((error) => error.message);
+}
+
+/** Parse schema/SOURCE. Throws an Error naming the missing or bad key. */
+export function parseSchemaSource(text: string): SchemaSource {
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  const values: Partial<Record<keyof SchemaSource, string>> = {};
+  lines.forEach((line, index) => {
+    const eq = line.indexOf('=');
+    if (eq < 0) throw new Error(`line ${index + 1} is not key=value`);
+    const key = line.slice(0, eq) as keyof SchemaSource;
+    if (!SOURCE_KEYS.includes(key)) throw new Error(`unknown key "${key}"`);
+    if (values[key] !== undefined) throw new Error(`duplicate key "${key}"`);
+    values[key] = line.slice(eq + 1);
+  });
+  for (const key of SOURCE_KEYS) {
+    if (values[key] === undefined) throw new Error(`missing key "${key}"`);
+  }
+  if (!values.repo) throw new Error('key "repo" is empty');
+  if (!values.path) throw new Error('key "path" is empty');
+  if (!/^[0-9a-f]{40}$/.test(values.commit as string)) {
+    throw new Error('key "commit" must be 40 lowercase hex characters');
+  }
+  if (!/^[0-9a-f]{64}$/.test(values.sha256 as string)) {
+    throw new Error('key "sha256" must be 64 lowercase hex characters');
+  }
+  return values as SchemaSource;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Check that schema/SOURCE is well formed and its sha256 matches the schema file. */
+export function checkSchemaSource(
+  schemaFile: string,
+  sourceFile: string,
+): { source: SchemaSource } | { error: string } {
+  let source: SchemaSource;
+  try {
+    source = parseSchemaSource(fs.readFileSync(sourceFile, 'utf8'));
+  } catch (error) {
+    return { error: `ERROR ${SOURCE_REL}: ${errorMessage(error)}` };
+  }
+  let bytes: Buffer;
+  try {
+    bytes = fs.readFileSync(schemaFile);
+  } catch (error) {
+    return { error: `ERROR ${SCHEMA_REL}: ${errorMessage(error)}` };
+  }
+  const actual = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (actual !== source.sha256) {
+    return {
+      error:
+        `ERROR ${SCHEMA_REL} sha256 ${actual} does not match ${SOURCE_REL} sha256 ` +
+        `${source.sha256}; run npm run schema:update -- ${source.tag || source.commit}`,
+    };
+  }
+  return { source };
+}
+
+/** Every .ts file under <rootDir>/src (sorted), minus .d.ts and src/generated/. */
+function listSourceFiles(rootDir: string): string[] {
+  const out: string[] = [];
+  const walk = (relDir: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(path.join(rootDir, relDir), { withFileTypes: true });
+    } catch {
+      return; // no src/ folder: reported as "no operations found"
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      const rel = `${relDir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (rel !== 'src/generated') walk(rel);
+      } else if (entry.isFile() && rel.endsWith('.ts') && !rel.endsWith('.d.ts')) {
+        out.push(rel);
+      }
+    }
+  };
+  walk('src');
+  return out;
+}
+
+function failure(line: string): RunResult {
+  return {
+    exitCode: 1,
+    lines: [line],
+    operationCount: 0,
+    documentCount: 0,
+    invalidCount: 0,
+    unresolvedCount: 0,
+  };
+}
+
+/** Scan <rootDir>/src and validate every operation. Returns output lines; prints nothing. */
+export function runValidation(opts: { rootDir: string; schemaPath?: string }): RunResult {
+  const { rootDir, schemaPath } = opts;
+  let schemaFile: string;
+  let label: string;
+  if (schemaPath !== undefined) {
+    schemaFile = path.resolve(schemaPath);
+    label = `${schemaPath} (--schema override)`;
+  } else {
+    schemaFile = path.join(rootDir, SCHEMA_REL);
+    const checked = checkSchemaSource(schemaFile, path.join(rootDir, SOURCE_REL));
+    if ('error' in checked) return failure(checked.error);
+    const { source } = checked;
+    label = `${source.repo} ${source.tag || source.commit} (${source.commit.slice(0, 7)})`;
+  }
+
+  let schema: GraphQLSchema;
+  try {
+    schema = buildSchema(fs.readFileSync(schemaFile, 'utf8'));
+  } catch (error) {
+    return failure(`ERROR cannot load schema ${schemaFile}: ${errorMessage(error)}`);
+  }
+
+  const files = listSourceFiles(rootDir);
+  const lines: string[] = [];
+  let operationCount = 0;
+  let documentCount = 0;
+  let invalidCount = 0;
+  let unresolvedCount = 0;
+
+  for (const rel of files) {
+    const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    for (const op of extractOperations(rel, text)) {
+      operationCount += 1;
+      if (op.unresolved !== undefined) {
+        unresolvedCount += 1;
+        lines.push(
+          `UNRESOLVED ${op.file}:${op.line} cannot resolve interpolation \${${op.unresolved}}`,
+        );
+        continue;
+      }
+      op.variants.forEach((variant, index) => {
+        documentCount += 1;
+        const messages = validateDocument(schema, variant);
+        if (messages.length === 0) return;
+        invalidCount += 1;
+        const tag = op.variants.length > 1 ? `[variant ${index + 1}/${op.variants.length}] ` : '';
+        for (const message of messages) {
+          lines.push(`INVALID ${op.file}:${op.line} ${tag}${message}`);
+        }
+      });
+    }
+  }
+
+  if (operationCount === 0) lines.push('ERROR no GraphQL operations found in src/');
+  lines.push(
+    `Checked ${operationCount} operations (${documentCount} documents) in ${files.length} files ` +
+      `against ${label}: ${invalidCount} invalid, ${unresolvedCount} unresolved`,
+  );
+  const failed = operationCount === 0 || invalidCount > 0 || unresolvedCount > 0;
+  return {
+    exitCode: failed ? 1 : 0,
+    lines,
+    operationCount,
+    documentCount,
+    invalidCount,
+    unresolvedCount,
+  };
+}
+
+const USAGE = [
+  'Usage: npm run validate:graphql [-- --schema <path>]',
+  '',
+  'Checks every GraphQL operation in src/ against schema/lacylights-go.graphql',
+  '(after checking its sha256 against schema/SOURCE), or against <path> when',
+  '--schema is given (a relative path is resolved from the current folder).',
+].join('\n');
+
+/** CLI entry. argv = process.argv.slice(2). Prints results and returns the exit code. */
+export function main(argv: string[]): number {
+  let schemaPath: string | undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') {
+      console.log(USAGE);
+      return 0;
+    }
+    let value: string | undefined;
+    if (arg === '--schema') {
+      value = argv[i + 1];
+      i += 1;
+    } else if (arg.startsWith('--schema=')) {
+      value = arg.slice('--schema='.length);
+    } else {
+      console.error(`Unknown argument: ${arg}\n${USAGE}`);
+      return 2;
+    }
+    if (!value || value.startsWith('-')) {
+      console.error(`--schema needs a file path\n${USAGE}`);
+      return 2;
+    }
+    schemaPath = value;
+  }
+
+  const result = runValidation({ rootDir: path.resolve(__dirname, '..'), schemaPath });
+  for (const line of result.lines) {
+    if (line.startsWith('Checked ')) console.log(line);
+    else console.error(line);
+  }
+  return result.exitCode;
+}
+
+if (require.main === module) process.exit(main(process.argv.slice(2)));
