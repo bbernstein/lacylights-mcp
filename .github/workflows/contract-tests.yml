@@ -78,7 +78,7 @@ jobs:
         continue-on-error: true
         run: |
           npm run validate:graphql -- --schema backend/internal/graphql/schema/schema.graphql || {
-            echo "::warning title=GraphQL drift::MCP operations do not match lacylights-go main. Fix them before bumping schema/ to the next go release."
+            echo "::warning title=GraphQL drift::validate:graphql failed against lacylights-go main (see this step's log). If it lists INVALID operations, fix them before bumping schema/ to the next go release."
             exit 1
           }
 

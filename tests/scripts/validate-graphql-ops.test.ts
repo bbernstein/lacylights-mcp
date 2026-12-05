@@ -411,6 +411,33 @@ describe('validate-graphql-ops', () => {
     ]);
   });
 
+  it('does not trust an exported let inside a namespace', () => {
+    // Code outside the block can change it (`A.X = ...`, or `X = ...` in a
+    // merged block), so the first value is not what gets sent.
+    const changed = check(
+      [
+        "namespace A { export let X = 'id'; export const q = `query Q1 { projects { ${X} } }`; }",
+        "namespace A { X = 'bogusField'; }",
+        "namespace B { export let X = 'id'; export const q = `query Q2 { projects { ${X} } }`; }",
+        "B.X = 'bogusField';",
+      ].join('\n'),
+    );
+    expect(changed.map((r) => r.op.variants)).toEqual([[], []]);
+    for (const r of changed) expect(r.op.unresolved).toBe('X');
+
+    // A `let` the namespace keeps to itself, or an exported const, still resolves.
+    const kept = check(
+      [
+        "namespace C { let X = 'id'; export const q = `query Q1 { projects { ${X} } }`; }",
+        "namespace D { export const X = 'name'; export const q = `query Q2 { projects { ${X} } }`; }",
+      ].join('\n'),
+    );
+    expect(kept.map((r) => r.op.variants)).toEqual([
+      ['query Q1 { projects { id } }'],
+      ['query Q2 { projects { name } }'],
+    ]);
+  });
+
   it('detects an operation that starts with an interpolation', () => {
     const good = check(
       [

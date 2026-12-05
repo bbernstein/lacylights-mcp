@@ -199,12 +199,24 @@ function memberName(member: ts.EnumMember): string | undefined {
   return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
 }
 
+/** True when the variable statement that holds `decl` has `export`. */
+function isExported(decl: ts.VariableDeclaration): boolean {
+  const statement = decl.parent.parent;
+  return (
+    ts.isVariableStatement(statement) &&
+    (statement.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+  );
+}
+
 /** The binding of `name` that `scope` itself introduces, if any. */
 function bindingAt(scope: ts.Node, name: string): Binding {
   if (ts.isSourceFile(scope)) return bindingInStatements(scope.statements, name, scope, true);
   if (ts.isBlock(scope)) return bindingInStatements(scope.statements, name, scope, false);
   if (ts.isModuleBlock(scope)) {
     const own = bindingInStatements(scope.statements, name, scope, false);
+    // An exported `let` can be changed from outside this block (`A.X = ...`,
+    // or `X = ...` in a merged block), so its first value is not proof.
+    if (own.kind === 'let' && isExported(own.decl)) return { kind: 'unresolved' };
     if (own.kind !== 'none') return own;
     // Namespace blocks with the same name are merged: what one declares can
     // be used by name in the others. Never guess which value wins.
