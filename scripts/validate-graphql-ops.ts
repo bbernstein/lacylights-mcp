@@ -269,6 +269,11 @@ function bindingAt(scope: ts.Node, name: string): Binding {
       ? { kind: 'unresolved' }
       : { kind: 'none' };
   }
+  if (ts.isModuleDeclaration(scope) && ts.isIdentifier(scope.name) && scope.name.text === name) {
+    // Inside `namespace A.B { }`, `B` is the namespace object itself. The B
+    // part is not a statement of any block, so check each part's own name.
+    return { kind: 'unresolved' };
+  }
   if (ts.isModuleDeclaration(scope) && scope.body && ts.isModuleDeclaration(scope.body)) {
     // `namespace A.B { }`: the A part has no block here, but inside it the
     // names from every `namespace A { }` block can be used.

@@ -493,6 +493,33 @@ describe('validate-graphql-ops', () => {
     expect(outer.map((r) => r.op.variants)).toEqual([['query Q3 { projects { id } }']]);
   });
 
+  it('treats each part of a dotted namespace name as the namespace itself', () => {
+    // Inside `namespace A.B { }`, `B` is the namespace object, not an outer
+    // constant named B. In `namespace A.B.C { }`, both B and C are.
+    const hidden = check(
+      [
+        'export {};',
+        'const B = `id`;',
+        'const C = `id`;',
+        'namespace A.B { export const q = `query Q1 { projects { ${B} } }`; }',
+        'namespace D.B.E { export const q = `query Q2 { projects { ${B} } }`; }',
+        'namespace D.F.C { export const q = `query Q3 { projects { ${C} } }`; }',
+      ].join('\n'),
+    );
+    expect(hidden.map((r) => r.op.variants)).toEqual([[], [], []]);
+    expect(hidden.map((r) => r.op.unresolved)).toEqual(['B', 'B', 'C']);
+
+    // A name that is not one of the parts still comes from outside.
+    const outer = check(
+      [
+        'export {};',
+        'const X = `id`;',
+        'namespace A.B { export const q = `query Q4 { projects { ${X} } }`; }',
+      ].join('\n'),
+    );
+    expect(outer.map((r) => r.op.variants)).toEqual([['query Q4 { projects { id } }']]);
+  });
+
   it('does not trust an exported let inside a namespace', () => {
     // Code outside the block can change it (`A.X = ...`, or `X = ...` in a
     // merged block), so the first value is not what gets sent.
