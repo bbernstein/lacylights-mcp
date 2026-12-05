@@ -335,14 +335,19 @@ After implementing workflow changes, verify:
 
 ### Node.js v25 Local Storage
 
-**Issue:** Tests fail with `SecurityError: Cannot initialize local storage without a --localstorage-file path`
+**Issue:** Node.js 25+ turns on a built-in localStorage. Running Jest directly with plain `node` shows one of these:
+- On Node 25: tests fail with `SecurityError: Cannot initialize local storage without a --localstorage-file path`
+- On Node 26: a warning `ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.`
+- If every Jest worker is pointed at one shared localStorage file: random "database is locked" failures (#236)
 
-**Workaround:** Run tests with:
+**Fix:** Always run tests through `npm test` or `npm run test:coverage`. These call `scripts/run-tests.js`, which passes `--no-experimental-webstorage` to Node. That turns localStorage off, so no storage file is created or shared. No test uses localStorage.
+
+To run Jest by hand, use the same flag:
 ```bash
-node --localstorage-file=/tmp/jest-localstorage node_modules/.bin/jest
+node --no-experimental-webstorage node_modules/.bin/jest
 ```
 
-**Status:** This is a Node.js v25 security restriction when running MCP SDK. Does not affect CI (uses Node 20) or production usage.
+**Status:** Fixed in the test runner. CI uses Node 26. Production usage is not affected.
 
 ---
 
