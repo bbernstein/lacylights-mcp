@@ -63,7 +63,7 @@ lacylights-mcp/
 │   └── types/
 │       └── lighting.ts       # TypeScript interfaces
 ├── schema/                   # Pinned lacylights-go schema + SOURCE (tag, commit, sha256)
-├── scripts/                  # validate-graphql-ops.ts, update-go-schema.sh
+├── scripts/                  # Dev tools: run-tests.js (npm test*), validate-graphql-ops.ts, update-go-schema.sh, analyze-ofl-modes.js
 ├── tests/                    # Test files (mirrors src/)
 ├── run-mcp.js               # MCP client integration wrapper
 └── dist/                    # Compiled output
