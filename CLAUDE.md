@@ -62,6 +62,8 @@ lacylights-mcp/
 │   │   └── rag-service-simple.ts     # Pattern matching service
 │   └── types/
 │       └── lighting.ts       # TypeScript interfaces
+├── schema/                   # Pinned lacylights-go schema + SOURCE (tag, commit, sha256)
+├── scripts/                  # validate-graphql-ops.ts, update-go-schema.sh
 ├── tests/                    # Test files (mirrors src/)
 ├── run-mcp.js               # MCP client integration wrapper
 └── dist/                    # Compiled output

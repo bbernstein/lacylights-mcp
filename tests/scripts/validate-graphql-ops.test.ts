@@ -422,6 +422,38 @@ describe('validate-graphql-ops', () => {
     );
   });
 
+  it('needs a real new line before a later operation keyword', () => {
+    // Text right after ${...} on the same line is not a line start.
+    const sameLine = check(
+      [
+        'function m(n: string, msg: string) {',
+        '  return `${n} query failed: ${msg}`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(sameLine).toHaveLength(0);
+
+    // A later line that starts a named operation still counts, even when the
+    // first ${...} piece cannot be worked out.
+    const laterLine = check(
+      [
+        'function m(frag: string) {',
+        '  return `${frag}\\n  query Q { projects { id } }`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(laterLine).toHaveLength(1);
+    expect(laterLine[0].op.unresolved).toBe('frag');
+    expect(laterLine[0].op.variants).toEqual([]);
+  });
+
+  it('ignores template literal types', () => {
+    const src = ['type Kind = `query`;', 'type Op = `mutation M { x }` | `fragment`;'].join('\n');
+    expect(extractOperations('src/x.ts', src)).toHaveLength(0);
+    // The same text as a value is still an operation.
+    expect(extractOperations('src/x.ts', 'const k = `query`;')).toHaveLength(1);
+  });
+
   it('main accepts --schema with a space or =', () => {
     expect(main(['--schema', repoSchema])).toBe(0);
     expect(main(['--schema=' + repoSchema])).toBe(0);

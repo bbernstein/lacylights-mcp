@@ -672,12 +672,14 @@ which go release (tag and commit) the copy came from, plus its sha256.
   starts with `query`, `mutation`, `subscription` or `fragment`, or with a
   `${...}` piece that holds one. Both sides of a `? :` inside `${...}` are
   checked. A `${...}` piece the check cannot work out is an error, not a skip.
-  Not found: plain `'...'` or `"..."` strings, strings built with `+` outside a
-  template, anonymous `{ ... }` shorthand operations, and a template that starts
-  with a `${...}` piece the check cannot work out and has no later line starting
-  with `query`, `mutation`, `subscription` or `fragment` plus a name (it cannot
-  tell that apart from an ordinary text template). No code in `src/` does any
-  of these today.
+- **What it cannot find** (no code in `src/` does any of these today):
+  - plain `'...'` or `"..."` strings, and strings built with `+` outside a
+    template;
+  - anonymous `{ ... }` shorthand operations;
+  - a template that starts with a `${...}` piece the check cannot work out,
+    unless a later line (after a real line break) starts with `query`,
+    `mutation`, `subscription` or `fragment` plus a name. Without that, it
+    looks just like ordinary text such as `` `${name} query failed` ``.
 - **Where it runs:** in CI, as the `Validate GraphQL Operations` job. That job
   is part of the required `All Checks Passed` check, so a failure blocks merge.
 

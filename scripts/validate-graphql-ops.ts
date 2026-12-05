@@ -32,6 +32,7 @@ import {
   validate,
 } from 'graphql';
 
+/** One operation template found in a source file, with its filled-in texts. */
 export interface ExtractedOperation {
   /** Path as passed in (runValidation passes repo-relative paths). */
   file: string;
@@ -43,6 +44,7 @@ export interface ExtractedOperation {
   unresolved?: string;
 }
 
+/** Parsed contents of schema/SOURCE: where the pinned schema came from. */
 export interface SchemaSource {
   repo: string;
   path: string;
@@ -51,6 +53,7 @@ export interface SchemaSource {
   sha256: string;
 }
 
+/** Outcome of runValidation: exit code, output lines and counts. */
 export interface RunResult {
   exitCode: number;
   lines: string[];
@@ -62,8 +65,12 @@ export interface RunResult {
 
 /** A template head that starts an operation (comments before it are allowed). */
 const START = /^\s*(?:#[^\n]*\n\s*)*(query|mutation|subscription|fragment)\b/;
-/** A later line in a ${...}-first template that starts a named operation. */
-const LATER_START = /(?:^|\n)\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
+/**
+ * A later line in a ${...}-first template that starts a named operation. It
+ * needs a real newline first: text right after a ${...} on the same line
+ * (`${n} query failed`) is not the start of a line.
+ */
+const LATER_START = /\n\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
 /** A template head with nothing but whitespace and # comment lines before a ${...}. */
 const BLANK_HEAD = /^\s*(?:#[^\n]*\n\s*)*$/;
 /** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
@@ -373,7 +380,12 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
   };
 
   const visit = (node: ts.Node): void => {
-    if (ts.isNoSubstitutionTemplateLiteral(node) && START.test(node.text)) {
+    // A literal type (type T = `query`) is a type, never a value sent to go.
+    if (
+      ts.isNoSubstitutionTemplateLiteral(node) &&
+      !ts.isLiteralTypeNode(node.parent) &&
+      START.test(node.text)
+    ) {
       operations.push({ file, line: lineOf(node), variants: [node.text] });
     } else if (ts.isTemplateExpression(node) && isOperation(node)) {
       const { values, failed } = resolver.resolveTemplate(node);
@@ -612,4 +624,5 @@ export function main(argv: string[]): number {
   return result.exitCode;
 }
 
-if (require.main === module) process.exit(main(process.argv.slice(2)));
+// exitCode (not process.exit) lets Node finish writing long output to a pipe first.
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
