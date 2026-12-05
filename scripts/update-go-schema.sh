@@ -22,7 +22,7 @@
 # Optional environment variables (used by the offline tests):
 #   GO_SCHEMA_REPO_URL  git URL passed to `git ls-remote`
 #   GO_SCHEMA_RAW_BASE  base URL; the file is $GO_SCHEMA_RAW_BASE/<commit>/<path>
-#   SCHEMA_DIR          output folder (default: <repo root>/schema)
+#   GO_SCHEMA_OUT_DIR   output folder (default: <repo root>/schema)
 #
 # Works with macOS bash 3.2 and BSD tools as well as GNU.
 set -euo pipefail
@@ -35,7 +35,7 @@ repo_root="$(dirname "$script_dir")"
 
 GO_SCHEMA_REPO_URL="${GO_SCHEMA_REPO_URL:-https://github.com/${REPO_SLUG}.git}"
 GO_SCHEMA_RAW_BASE="${GO_SCHEMA_RAW_BASE:-https://raw.githubusercontent.com/${REPO_SLUG}}"
-SCHEMA_DIR="${SCHEMA_DIR:-${repo_root}/schema}"
+GO_SCHEMA_OUT_DIR="${GO_SCHEMA_OUT_DIR:-${repo_root}/schema}"
 
 usage() {
   echo "usage: npm run schema:update -- <tag|40-char commit sha>" >&2
@@ -92,7 +92,7 @@ else
   sha256_of() { sha256sum "$1" | awk '{ print $1 }'; }
 fi
 
-mkdir -p "$SCHEMA_DIR"
+mkdir -p "$GO_SCHEMA_OUT_DIR"
 schema_tmp=""
 source_tmp=""
 cleanup() {
@@ -101,8 +101,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-schema_tmp="$(mktemp "${SCHEMA_DIR}/.lacylights-go.graphql.XXXXXX")"
-source_tmp="$(mktemp "${SCHEMA_DIR}/.SOURCE.XXXXXX")"
+schema_tmp="$(mktemp "${GO_SCHEMA_OUT_DIR}/.lacylights-go.graphql.XXXXXX")"
+source_tmp="$(mktemp "${GO_SCHEMA_OUT_DIR}/.SOURCE.XXXXXX")"
 
 url="${GO_SCHEMA_RAW_BASE}/${commit}/${SCHEMA_PATH}"
 if ! curl -fsSL "$url" -o "$schema_tmp"; then
@@ -118,9 +118,9 @@ printf 'repo=%s\npath=%s\ntag=%s\ncommit=%s\nsha256=%s\n' \
 
 # mktemp creates files readable only by the owner; use normal file modes.
 chmod 644 "$schema_tmp" "$source_tmp"
-mv -f "$schema_tmp" "${SCHEMA_DIR}/lacylights-go.graphql"
+mv -f "$schema_tmp" "${GO_SCHEMA_OUT_DIR}/lacylights-go.graphql"
 schema_tmp=""
-mv -f "$source_tmp" "${SCHEMA_DIR}/SOURCE"
+mv -f "$source_tmp" "${GO_SCHEMA_OUT_DIR}/SOURCE"
 source_tmp=""
 
 echo "Pinned schema to ${tag:-$commit} (${commit}) sha256 ${sha256}"

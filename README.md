@@ -739,9 +739,12 @@ npm run validate:graphql -- --schema <path to go>/internal/graphql/schema/schema
 `npm run` always runs from the repo root, so a relative `<path to go>` is
 relative to the repo root, not to the folder you are in.
 
-The contract-tests workflow does the same against go `main`. There it is only a
-warning: it shows early when go `main` has changed in a way that will break
-MCP at the next pin bump, but it does not block merge.
+The contract-tests workflow does the same against go `main`. It runs only on
+MCP pull requests that change the paths it watches (such as `src/` or
+`schema/`) and on pushes to MCP `main`. A change on go `main` by itself does
+not start it. There it is only a warning, not a merge block: if it fails, go
+`main` has changed in a way that will break MCP at the next pin bump. The
+pin-bump steps above still catch any break when the pin moves.
 
 **Ordering note.** The client still uses the deprecated `exportProjectToEos`
 mutation as a fallback for older backends. If a go release removes that

@@ -81,7 +81,7 @@ function runScript(
       ...cleanEnv(),
       GO_SCHEMA_REPO_URL: repoDir,
       GO_SCHEMA_RAW_BASE: rawBase,
-      SCHEMA_DIR: outDir,
+      GO_SCHEMA_OUT_DIR: outDir,
     },
     encoding: 'utf8',
   });
@@ -209,6 +209,23 @@ describe('scripts/update-go-schema.sh', () => {
     // A tag that is not all hex gets no commit hint.
     const missing = runScript(['v0.0.0-missing'], out);
     expect(missing.stderr).not.toContain('40-character');
+  });
+
+  it('ignores a SCHEMA_DIR set for another tool', () => {
+    // A generic SCHEMA_DIR in the shell must not move where the pin is written.
+    const decoy = freshOutDir();
+    const out = freshOutDir();
+    const saved = process.env.SCHEMA_DIR;
+    process.env.SCHEMA_DIR = decoy;
+    try {
+      const r = runScript(['v9.9.9'], out);
+      expect(r.status).toBe(0);
+    } finally {
+      if (saved === undefined) delete process.env.SCHEMA_DIR;
+      else process.env.SCHEMA_DIR = saved;
+    }
+    expect(fs.readFileSync(path.join(out, 'lacylights-go.graphql'), 'utf8')).toBe(SCHEMA_BYTES);
+    expect(fs.readdirSync(decoy)).toEqual([]);
   });
 
   it('rejects a missing or extra argument', () => {
