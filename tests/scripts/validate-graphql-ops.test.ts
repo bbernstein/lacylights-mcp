@@ -358,6 +358,29 @@ describe('validate-graphql-ops', () => {
     expect(isModuleFile('x.ts', 'const a = 1;')).toBe(false);
   });
 
+  it('treats .mts, .cts, .mjs and .cjs files as modules even with no import or export', () => {
+    expect(isModuleFile('x.mts', 'const a = 1;')).toBe(true);
+    expect(isModuleFile('x.cts', 'const a = 1;')).toBe(true);
+    expect(isModuleFile('x.mjs', 'const a = 1;')).toBe(true);
+    expect(isModuleFile('x.cjs', 'const a = 1;')).toBe(true);
+    expect(isModuleFile('x.tsx', 'const a = 1;')).toBe(false);
+    expect(isModuleFile('x.js', 'const a = 1;')).toBe(false);
+
+    const op = (name: string): string =>
+      `const q = \`\n  query ${name} {\n    projects { id }\n  }\n\`;\n`;
+    const root = makeRoot({
+      'src/a.mts': op('A'),
+      'src/b.cts': op('B'),
+      'src/c.ts': op('C'),
+    });
+    const run = runValidation({ rootDir: root });
+    expect(run.operationCount).toBe(3);
+    expect(run.unresolvedCount).toBe(1);
+    expect(run.lines.filter((l) => l.startsWith('UNRESOLVED '))).toEqual([
+      'UNRESOLVED src/c.ts:1 file has no import or export (add `export {};`)',
+    ]);
+  });
+
   it('scans src from the repo root, not the current directory', () => {
     const originalCwd = process.cwd();
     const emptyDir = makeTemp();

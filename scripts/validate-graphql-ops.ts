@@ -83,6 +83,8 @@ const LATER_START = /\n\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
 const MAX_VARIANTS = 1024;
 /** Files under src/ that can hold operations, and declaration files to skip. */
 const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+/** Extensions that make a file a module even with no import or export. */
+const MODULE_EXT = /\.(?:mts|cts|mjs|cjs)$/;
 const DECLARATION_EXT = /\.d\.(?:ts|mts|cts)$/;
 
 const SCHEMA_REL = 'schema/lacylights-go.graphql';
@@ -502,11 +504,14 @@ class Resolver {
 }
 
 /**
- * True when the file has an import or export. A file without one is a global
- * script: its top-level names and namespaces are shared with other script
- * files, which can change or extend them.
+ * True when the file has an import or export, or its extension makes it a
+ * module (.mts .cts .mjs .cjs are always modules for TypeScript and Node). Any
+ * other file without one is a global script: its top-level names and
+ * namespaces are shared with other script files, which can change or extend
+ * them.
  */
 export function isModuleFile(file: string, sourceText: string): boolean {
+  if (MODULE_EXT.test(file)) return true;
   const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, false);
   return ts.isExternalModule(sourceFile);
 }

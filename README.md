@@ -685,7 +685,8 @@ which go release (tag and commit) the copy came from, plus its sha256.
 - **Files with no import or export:** such a file is a global script, and
   other script files can change its names. So every operation in it is an
   error; add `export {};` to the file. A `.js` file that only uses `require`
-  counts as a script too. Every file in `src/` is a module today.
+  counts as a script too. `.mts`, `.cts`, `.mjs` and `.cjs` files are always
+  modules. Every file in `src/` is a module today.
 - **Fragments:** a template that holds only fragments is never sent on its
   own; it is pasted into queries with `${...}`. So it is checked without the
   "fragment is never used" and "unknown fragment" rules (a fragment may spread
