@@ -1,8 +1,8 @@
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  // Note: Node.js 25+ requires --localstorage-file flag when running Jest 30+
-  // This is handled in package.json test scripts
+  // Note: Node.js 25+ turns on a built-in localStorage. scripts/run-tests.js (used by all npm test* scripts) turns it
+  // off with --no-experimental-webstorage: one localStorage file shared by workers caused "database is locked" (#236).
   roots: ['<rootDir>/src', '<rootDir>/tests'],
   testMatch: ['**/__tests__/**/*.ts', '**/?(*.)+(spec|test).ts', '!**/*.contract.test.ts'],
   testPathIgnorePatterns: ['/node_modules/'],

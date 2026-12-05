@@ -59,9 +59,8 @@ These handle AI responses that might still use the old format.
 - All test assertions updated to use sparse channel format
 
 ### Node.js Version Notes
-- CI uses Node 20 (standard test commands work)
-- Node.js 25+ requires `--localstorage-file` flag for localStorage security
-- Use `npm run test:node25` for local development on Node 25+
+- CI uses Node 26
+- Node.js 25+ turns on a built-in localStorage. `npm test` runs `scripts/run-tests.js`, which turns it off with `--no-experimental-webstorage` (see #236 and `.github/workflows/TESTING.md`)
 
 ## Migration Notes
 
