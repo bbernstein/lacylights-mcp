@@ -670,11 +670,14 @@ which go release (tag and commit) the copy came from, plus its sha256.
 - **What it does not check:** setting keys and the hand-written TypeScript
   return types. The contract tests cover those.
 - **How operations are found:** an operation must be a template string that
-  starts with `query`, `mutation`, `subscription` or `fragment`, or with a
-  `${...}` piece that holds one. When every `${...}` piece can be worked out,
-  the joined text is tested the same way, so `` `${prefix}query ...` `` counts
-  too. A `${...}` piece can be a string, number or
-  `true`/`false` value, or a constant in the same file that holds one. Both
+  starts with `query`, `mutation`, `subscription` or `fragment`. The start
+  is tested with the `${...}` pieces filled in, up to the first one the check
+  cannot work out, so `` `${prefix}query ...` `` counts too. A template also
+  counts when a line after a `${...}` piece (after a real line break) starts
+  with one of those words plus a name, as in
+  `` `# fetch ${id}\n query A { ... }` ``. A `${...}` piece can be a string,
+  number or `true`/`false` value, or a constant in the same file that holds
+  one. Both
   sides of a `? :` inside `${...}` are checked. `+` is worked out only when
   one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
   `12`). A `${...}` piece the check cannot work out is an error, not a skip.
@@ -687,16 +690,21 @@ which go release (tag and commit) the copy came from, plus its sha256.
 - **Ordinary text can look like an operation:** a template such as
   `` `query failed: ${err}` `` starts with `query`, so it is checked and
   fails. Start such text with another word (for example `` `Query failed` ``).
-  The check is strict on purpose: a missed operation is worse than a false
-  alarm.
+  The same goes for a piece of an operation kept in its own template, such as
+  `` `query A($id: ID!)` `` pasted into another template: it is checked alone
+  and fails. Keep each operation in one template (fragments are fine). Test
+  files under `src/` are scanned too, because `tsc` builds them; keep a
+  deliberately wrong query in `tests/`. The check is strict on purpose: a
+  missed operation is worse than a false alarm.
 - **What it cannot find** (no code in `src/` does any of these today):
   - plain `'...'` or `"..."` strings, and strings built with `+` outside a
     template;
   - anonymous `{ ... }` shorthand operations;
-  - a template that starts with a `${...}` piece the check cannot work out,
-    unless a later line (after a real line break) starts with `query`,
-    `mutation`, `subscription` or `fragment` plus a name. Without that, it
-    looks just like ordinary text such as `` `${name} query failed` ``.
+  - a template whose keyword comes only after a `${...}` piece the check
+    cannot work out, unless a later line (after a real line break) starts
+    with `query`, `mutation`, `subscription` or `fragment` plus a name.
+    Without that, it looks just like ordinary text such as
+    `` `${name} query failed` ``.
 - **Tagged templates** (for example `` String.raw`...` ``) are checked as the
   plain template text. A tag that changes the text can make the check disagree
   with what is sent (`String.raw` keeps `\n` as two characters). No code in

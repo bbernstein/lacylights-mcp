@@ -501,6 +501,35 @@ describe('validate-graphql-ops', () => {
     expect(result[1].op.variants).toEqual([]);
   });
 
+  it('reports an operation with an unknown piece before or after its keyword', () => {
+    // An unknown piece inside a leading # comment line: the later query line
+    // shows it is an operation, so it is reported, not skipped.
+    const inComment = check(
+      [
+        'function m(id: string) {',
+        '  return `\\n  # fetch ${id}\\n  query A { projects { nope } }`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(inComment).toHaveLength(1);
+    expect(inComment[0].op.unresolved).toBe('id');
+    expect(inComment[0].op.variants).toEqual([]);
+
+    // A known header piece, then the keyword, then an unknown piece: the start
+    // is tested with the pieces filled in up to the unknown one.
+    const knownHeader = check(
+      [
+        'const HDR = `# auto\\n`;',
+        'function m(x: string) {',
+        '  return `${HDR}query A { projects { ${x} } }`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(knownHeader).toHaveLength(1);
+    expect(knownHeader[0].op.unresolved).toBe('x');
+    expect(knownHeader[0].op.variants).toEqual([]);
+  });
+
   it('ignores template literal types', () => {
     const src = ['type Kind = `query`;', 'type Op = `mutation M { x }` | `fragment`;'].join('\n');
     expect(extractOperations('src/x.ts', src)).toHaveLength(0);

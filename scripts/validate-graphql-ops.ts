@@ -7,7 +7,9 @@
  *    .js .jsx .mjs .cjs; not .d.ts/.d.mts/.d.cts, not src/generated/) with
  *    the TypeScript parser. Symbolic links are followed.
  * 2. Find template strings that start with query, mutation, subscription or
- *    fragment (or that start with ${...} and contain one of those later).
+ *    fragment. The start is tested after filling in the ${...} pieces that can
+ *    be worked out, up to the first one that cannot. A template also counts
+ *    when a line after a ${...} piece starts a named operation.
  * 3. Fill in each ${...} piece only when its text can be proven: string
  *    constants found by normal scope rules, let variables that are never
  *    written again, number and true/false literals, both sides of a ? :
@@ -71,13 +73,11 @@ export interface RunResult {
 /** A template head that starts an operation (comments before it are allowed). */
 const START = /^\s*(?:#[^\n]*\n\s*)*(query|mutation|subscription|fragment)\b/;
 /**
- * A later line in a ${...}-first template that starts a named operation. It
- * needs a real newline first: text right after a ${...} on the same line
+ * A line after a ${...} piece that starts a named operation. It needs a real
+ * newline first: text right after a ${...} on the same line
  * (`${n} query failed`) is not the start of a line.
  */
 const LATER_START = /\n\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
-/** A template head with nothing but whitespace and # comment lines before a ${...}. */
-const BLANK_HEAD = /^\s*(?:#[^\n]*\n\s*)*$/;
 /** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
 const MAX_VARIANTS = 1024;
 /** Files under src/ that can hold operations, and declaration files to skip. */
@@ -389,20 +389,27 @@ class Resolver {
 
   /**
    * Resolve a template span by span. On failure, `failed` is the source text
-   * of the first ${...} expression that could not be resolved.
+   * of the first ${...} expression that could not be resolved. `known` is the
+   * text worked out so far: every variant on success, else the head joined
+   * with the pieces before the one that failed.
    */
-  resolveTemplate(template: ts.TemplateExpression): { values: Resolved; failed?: string } {
+  resolveTemplate(template: ts.TemplateExpression): {
+    values: Resolved;
+    failed?: string;
+    known: string[];
+  } {
     let values: string[] = [template.head.text];
     for (const span of template.templateSpans) {
       const part = this.resolve(span.expression);
       if (part === UNRESOLVED || this.tooMany(values.length * part.length)) {
-        return { values: UNRESOLVED, failed: span.expression.getText(this.sourceFile) };
+        const failed = span.expression.getText(this.sourceFile);
+        return { values: UNRESOLVED, failed, known: values };
       }
       const next: string[] = [];
       for (const a of values) for (const b of part) next.push(a + b + span.literal.text);
       values = next;
     }
-    return { values };
+    return { values, known: values };
   }
 
   private lookup(id: ts.Identifier): Typed {
@@ -437,16 +444,13 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
 
   const isOperation = (node: ts.TemplateExpression): boolean => {
     if (START.test(node.head.text)) return true;
-    // When every ${...} piece can be worked out, test the joined text: the
-    // keyword may come right after a piece (`${H}query`) or after a # comment
-    // line that holds one (`# ${x}\nquery`).
-    const all = resolver.resolve(node);
-    if (all !== UNRESOLVED && all.some((v) => START.test(v))) return true;
-    if (!BLANK_HEAD.test(node.head.text)) return false;
-    // Starts with ${...}: an operation when that piece starts one, or when a
-    // later literal line starts a named operation.
-    const first = resolver.resolve(node.templateSpans[0].expression);
-    if (first !== UNRESOLVED && first.some((v) => START.test(v))) return true;
+    // Test the start again with the ${...} pieces filled in, up to the first
+    // one that cannot be worked out: the keyword may come right after a piece
+    // (`${H}query`) or after a # comment line that holds one (`# ${x}\nquery`).
+    const { known } = resolver.resolveTemplate(node);
+    if (known.some((v) => START.test(v))) return true;
+    // A line after a ${...} piece that starts a named operation also counts,
+    // even when that piece cannot be worked out (`# fetch ${id}\n query A`).
     return node.templateSpans.some((span) => LATER_START.test(span.literal.text));
   };
 
