@@ -467,6 +467,32 @@ describe('validate-graphql-ops', () => {
     ]);
   });
 
+  it('reads names from the outer parts of a dotted namespace name', () => {
+    // Inside `namespace A.B { }`, names from every `namespace A { }` block can
+    // be used by name (and inside `namespace C.D.E { }`, those of `C.D`).
+    const hidden = check(
+      [
+        'const X = `id`;',
+        'namespace A { export const X = `bogusField`; }',
+        'namespace A.B { export const q = `query Q1 { projects { ${X} } }`; }',
+        'namespace C.D { export const X = `bogusField`; }',
+        'namespace C.D.E { export const q = `query Q2 { projects { ${X} } }`; }',
+      ].join('\n'),
+    );
+    expect(hidden.map((r) => r.op.variants)).toEqual([[], []]);
+    for (const r of hidden) expect(r.op.unresolved).toBe('X');
+
+    // When no outer part declares the name, the outside value is still used.
+    const outer = check(
+      [
+        'const X = `id`;',
+        'namespace F { export const Y = `bogusField`; }',
+        'namespace F.G { export const q = `query Q3 { projects { ${X} } }`; }',
+      ].join('\n'),
+    );
+    expect(outer.map((r) => r.op.variants)).toEqual([['query Q3 { projects { id } }']]);
+  });
+
   it('does not trust an exported let inside a namespace', () => {
     // Code outside the block can change it (`A.X = ...`, or `X = ...` in a
     // merged block), so the first value is not what gets sent.
@@ -701,6 +727,53 @@ describe('validate-graphql-ops', () => {
     expect(knownHeader).toHaveLength(1);
     expect(knownHeader[0].op.unresolved).toBe('x');
     expect(knownHeader[0].op.variants).toEqual([]);
+  });
+
+  it('finds a later operation line made of constants after an unknown piece', () => {
+    // The keyword, or the line break before it, comes from a constant that
+    // sits after a ${...} piece the check cannot work out.
+    const shapes = [
+      ["const KW = 'query';", 'export const f = (id: string) => `# fetch ${id}\\n${KW} A { projects { id } }`;'],
+      ["const NL = '\\n';", 'export const f = (id: string) => `# fetch ${id}${NL}query A { projects { id } }`;'],
+    ];
+    for (const lines of shapes) {
+      const src = lines.join('\n');
+      const result = check(src);
+      expect({ src, ops: result.length }).toEqual({ src, ops: 1 });
+      expect(result[0].op.unresolved).toBe('id');
+      expect(result[0].op.variants).toEqual([]);
+    }
+
+    // An unknown piece between the line break and the keyword: the keyword is
+    // not at the start of a line, so this is not an operation.
+    const sameLine = check(
+      ["const NL = '\\n';", 'export const f = (id: string) => `${NL}${id}query failed`;'].join('\n'),
+    );
+    expect(sameLine).toHaveLength(0);
+
+    // Too many texts to try: counted as an operation (and reported), not skipped.
+    const pieces = Array.from({ length: 11 }, () => "${c ? 'a' : 'b'}").join(' ');
+    const tooMany = check(
+      `export const f = (x: string, c: boolean) => \`\${x} ${pieces}\`;`,
+    );
+    expect(tooMany).toHaveLength(1);
+    expect(tooMany[0].op.unresolved).toBe('x');
+  });
+
+  it('tests the start after a known piece even with no later line', () => {
+    // A known piece, then the keyword with no name and no line break before
+    // it, then an unknown piece: only the filled-in start shows the keyword.
+    const result = check(
+      [
+        "const P = '';",
+        'export function m(x: string) {',
+        '  return `${P}query { projects { ${x} } }`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].op.unresolved).toBe('x');
+    expect(result[0].op.variants).toEqual([]);
   });
 
   it('ignores template literal types', () => {

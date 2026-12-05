@@ -30,7 +30,9 @@ set -euo pipefail
 REPO_SLUG="bbernstein/lacylights-go"
 SCHEMA_PATH="internal/graphql/schema/schema.graphql"
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# CDPATH= keeps cd quiet: with CDPATH set, cd prints the folder it found, and
+# that text would end up in script_dir.
+script_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(dirname "$script_dir")"
 
 GO_SCHEMA_REPO_URL="${GO_SCHEMA_REPO_URL:-https://github.com/${REPO_SLUG}.git}"

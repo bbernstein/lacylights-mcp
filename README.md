@@ -679,7 +679,9 @@ which go release (tag and commit) the copy came from, plus its sha256.
   cannot work out, so `` `${prefix}query ...` `` counts too. A template also
   counts when a line after a `${...}` piece (after a real line break) starts
   with one of those words plus a name, as in
-  `` `# fetch ${id}\n query A { ... }` ``. A `${...}` piece can be a string,
+  `` `# fetch ${id}\n query A { ... }` ``. For this, the pieces it can work
+  out are filled in, even after one it cannot, so the line break or the word
+  may come from a constant. A `${...}` piece can be a string,
   number or `true`/`false` value, or a constant in the same file that holds
   one (not a `declare const`, which has no value when the code runs). Both
   sides of a `? :` inside `${...}` are checked. Each `? :` is treated on its
@@ -699,6 +701,9 @@ which go release (tag and commit) the copy came from, plus its sha256.
   "fragment is never used" and "unknown fragment" rules (a fragment may spread
   another fragment that the query pastes in separately). The query that uses
   it is checked with every rule.
+- **Namespaces:** inside `namespace A.B { }`, names that any
+  `namespace A { }` block in the same file declares hide outer ones, as in
+  TypeScript, so a `${...}` that uses such a name is an error, not a guess.
 - **Ordinary text can look like an operation:** a template such as
   `` `query failed: ${err}` `` starts with `query`, so it is checked and
   fails. Start such text with another word (for example `` `Query failed` ``).

@@ -83,6 +83,12 @@ const START = /^[\s,]*(?:#[^\n\r]*(?:\r\n?|\n)[\s,]*)*(query|mutation|subscripti
  * (`${n} query failed`) is not the start of a line. Commas count as spaces.
  */
 const LATER_START = /[\n\r][\s,]*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
+/**
+ * Stands in for a ${...} piece that cannot be worked out when looking for a
+ * later operation line. It is not a line break, space, comma or letter, so it
+ * never starts a line and never begins an operation name.
+ */
+const PLACEHOLDER = '\u0000';
 /** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
 const MAX_VARIANTS = 1024;
 /** Files under src/ that can hold operations, and declaration files to skip. */
@@ -195,13 +201,35 @@ function nodesInFile<T extends ts.Node>(file: ts.SourceFile, test: (n: ts.Node) 
   return out;
 }
 
-/** The dotted name of the namespace a block belongs to, such as `A.B`. */
-function namespacePath(block: ts.ModuleBlock): string {
+/**
+ * The dotted name of a namespace declaration, such as `A.B`. In
+ * `namespace A.B { }` the A part is a declaration of its own, named `A`.
+ */
+function namespacePath(decl: ts.ModuleDeclaration): string {
   const parts: string[] = [];
-  for (let n: ts.Node = block.parent; !ts.isSourceFile(n); n = n.parent) {
+  for (let n: ts.Node = decl; !ts.isSourceFile(n); n = n.parent) {
     if (ts.isModuleDeclaration(n)) parts.unshift(JSON.stringify(n.name.text));
   }
   return parts.join('.');
+}
+
+/**
+ * True when a namespace block named `path` (other than `except`) declares
+ * `name`. Namespace blocks with the same name are merged: what one declares
+ * can be used by name in the others. Never guess which value wins.
+ */
+function namespaceDeclares(
+  file: ts.SourceFile,
+  path: string,
+  name: string,
+  except?: ts.ModuleBlock,
+): boolean {
+  return nodesInFile(file, ts.isModuleBlock).some(
+    (other) =>
+      other !== except &&
+      namespacePath(other.parent) === path &&
+      bindingInStatements(other.statements, name, other, false).kind !== 'none',
+  );
 }
 
 /** Name of an enum member, when it is written as a plain name or a string. */
@@ -234,18 +262,17 @@ function bindingAt(scope: ts.Node, name: string): Binding {
     // or `X = ...` in a merged block), so its first value is not proof.
     if (own.kind === 'let' && isExported(own.decl)) return { kind: 'unresolved' };
     if (own.kind !== 'none') return own;
-    // Namespace blocks with the same name are merged: what one declares can
-    // be used by name in the others. Never guess which value wins.
-    const path = namespacePath(scope);
-    const merged = nodesInFile(scope.getSourceFile(), ts.isModuleBlock).filter(
-      (other) => other !== scope && namespacePath(other) === path,
-    );
-    for (const other of merged) {
-      if (bindingInStatements(other.statements, name, other, false).kind !== 'none') {
-        return { kind: 'unresolved' };
-      }
-    }
-    return { kind: 'none' };
+    const path = namespacePath(scope.parent);
+    return namespaceDeclares(scope.getSourceFile(), path, name, scope)
+      ? { kind: 'unresolved' }
+      : { kind: 'none' };
+  }
+  if (ts.isModuleDeclaration(scope) && scope.body && ts.isModuleDeclaration(scope.body)) {
+    // `namespace A.B { }`: the A part has no block here, but inside it the
+    // names from every `namespace A { }` block can be used.
+    return namespaceDeclares(scope.getSourceFile(), namespacePath(scope), name)
+      ? { kind: 'unresolved' }
+      : { kind: 'none' };
   }
   if (ts.isEnumDeclaration(scope)) {
     // Inside an enum, its members (from every declaration of that enum) can
@@ -494,6 +521,23 @@ class Resolver {
     return { values, known: values };
   }
 
+  /**
+   * The template's text with every ${...} piece that can be worked out filled
+   * in, and each one that cannot replaced by PLACEHOLDER. UNRESOLVED when that
+   * gives more than MAX_VARIANTS texts.
+   */
+  probeTemplate(template: ts.TemplateExpression): Resolved {
+    let values: string[] = [template.head.text];
+    for (const span of template.templateSpans) {
+      const part = this.resolve(span.expression) ?? [PLACEHOLDER];
+      if (this.tooMany(values.length * part.length)) return UNRESOLVED;
+      const next: string[] = [];
+      for (const a of values) for (const b of part) next.push(a + b + span.literal.text);
+      values = next;
+    }
+    return values;
+  }
+
   private lookup(id: ts.Identifier): Typed {
     const name = id.text;
     if (this.varNames.has(name)) return UNRESOLVED;
@@ -546,7 +590,11 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
     if (known.some((v) => START.test(v))) return true;
     // A line after a ${...} piece that starts a named operation also counts,
     // even when that piece cannot be worked out (`# fetch ${id}\n query A`).
-    return node.templateSpans.some((span) => LATER_START.test(span.literal.text));
+    // The pieces that can be worked out are filled in first: the line break or
+    // the keyword may come from a constant (`# fetch ${id}\n${KW} A`). Too
+    // many texts to try counts as an operation.
+    const probe = resolver.probeTemplate(node);
+    return probe === UNRESOLVED || probe.some((v) => LATER_START.test(v));
   };
 
   const visit = (node: ts.Node): void => {

@@ -228,6 +228,34 @@ describe('scripts/update-go-schema.sh', () => {
     expect(fs.readdirSync(decoy)).toEqual([]);
   });
 
+  it('writes to the repo schema folder even when CDPATH is set', () => {
+    // npm runs `bash scripts/update-go-schema.sh` from the repo root. With
+    // CDPATH set, a plain `cd scripts` prints the folder it found; that text
+    // must not end up in the output path.
+    const fakeRoot = path.join(tmp, 'cdpath-repo');
+    fs.mkdirSync(path.join(fakeRoot, 'scripts'), { recursive: true });
+    fs.copyFileSync(scriptPath, path.join(fakeRoot, 'scripts', 'update-go-schema.sh'));
+    const env: NodeJS.ProcessEnv = {
+      ...cleanEnv(),
+      GO_SCHEMA_REPO_URL: repoDir,
+      GO_SCHEMA_RAW_BASE: 'file://' + rawDir,
+      CDPATH: '.',
+    };
+    delete env.GO_SCHEMA_OUT_DIR;
+    const r = spawnSync('bash', ['scripts/update-go-schema.sh', 'v9.9.9'], {
+      cwd: fakeRoot,
+      env,
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(0);
+    const schemaDir = path.join(fakeRoot, 'schema');
+    expect(fs.readFileSync(path.join(schemaDir, 'lacylights-go.graphql'), 'utf8')).toBe(
+      SCHEMA_BYTES,
+    );
+    expect(fs.readFileSync(path.join(schemaDir, 'SOURCE'), 'utf8')).toBe(expectedSource('v9.9.9'));
+    expect(fs.readdirSync(path.join(fakeRoot, 'scripts'))).toEqual(['update-go-schema.sh']);
+  });
+
   it('rejects a missing or extra argument', () => {
     const out = prefilledOutDir();
     const none = runScript([], out);
