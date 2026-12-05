@@ -682,6 +682,10 @@ which go release (tag and commit) the copy came from, plus its sha256.
   one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
   `12`). A `${...}` piece the check cannot work out is an error, not a skip.
   So is an operation with more than 1024 variants (`? :` choices multiply).
+- **Files with no import or export:** such a file is a global script, and
+  other script files can change its names. So every operation in it is an
+  error; add `export {};` to the file. A `.js` file that only uses `require`
+  counts as a script too. Every file in `src/` is a module today.
 - **Fragments:** a template that holds only fragments is never sent on its
   own; it is pasted into queries with `${...}`. So it is checked without the
   "fragment is never used" and "unknown fragment" rules (a fragment may spread

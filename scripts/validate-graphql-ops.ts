@@ -14,7 +14,8 @@
  *    constants found by normal scope rules, let variables that are never
  *    written again, number and true/false literals, both sides of a ? :
  *    choice, and + when one side is a string. Anything else is reported as
- *    UNRESOLVED (an error, never a skip).
+ *    UNRESOLVED (an error, never a skip). Every operation in a file with no
+ *    import or export is UNRESOLVED too: other files can change its names.
  * 4. Check each resulting document with graphql-js parse + validate.
  *
  * Usage: npm run validate:graphql [-- --schema <path>]
@@ -500,6 +501,16 @@ class Resolver {
   }
 }
 
+/**
+ * True when the file has an import or export. A file without one is a global
+ * script: its top-level names and namespaces are shared with other script
+ * files, which can change or extend them.
+ */
+export function isModuleFile(file: string, sourceText: string): boolean {
+  const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, false);
+  return ts.isExternalModule(sourceFile);
+}
+
 /** Find every GraphQL operation template in one TypeScript file. */
 export function extractOperations(file: string, sourceText: string): ExtractedOperation[] {
   const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true);
@@ -734,8 +745,18 @@ export function runValidation(opts: { rootDir: string; schemaPath?: string }): R
 
   for (const rel of files) {
     const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    const script = !isModuleFile(rel, text);
     for (const op of extractOperations(rel, text)) {
       operationCount += 1;
+      if (script) {
+        // Names in a file with no import or export are global: another file
+        // can change them, so no value found here is proof.
+        unresolvedCount += 1;
+        lines.push(
+          `UNRESOLVED ${op.file}:${op.line} file has no import or export (add \`export {};\`)`,
+        );
+        continue;
+      }
       if (op.unresolved !== undefined) {
         unresolvedCount += 1;
         const why = op.tooManyVariants

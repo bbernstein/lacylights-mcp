@@ -13,6 +13,7 @@ import { buildSchema, GraphQLSchema } from 'graphql';
 import {
   ExtractedOperation,
   extractOperations,
+  isModuleFile,
   main,
   runValidation,
   validateDocument,
@@ -323,6 +324,38 @@ describe('validate-graphql-ops', () => {
     const run = runValidation({ rootDir: root });
     expect(run.exitCode).toBe(0);
     expect(run.operationCount).toBe(1);
+  });
+
+  it('reports operations in a file with no import or export as unresolved', () => {
+    // Without an import or export, a file is a global script: another script
+    // file can write its top-level let or add to its namespaces.
+    const root = makeRoot({
+      'src/a.ts': [
+        "let F = 'id';",
+        'const q1 = `query Q1 { projects { ${F} } }`;',
+        'const q2 = `query Q2 { projects { id } }`;',
+      ].join('\n'),
+      'src/b.ts': "F = 'bogusField';\n",
+      'src/c.ts': [
+        'export {};',
+        "let F = 'id';",
+        'const q3 = `query Q3 { projects { ${F} } }`;',
+      ].join('\n'),
+    });
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.operationCount).toBe(3);
+    expect(run.unresolvedCount).toBe(2);
+    expect(run.invalidCount).toBe(0);
+    expect(run.lines.filter((l) => l.startsWith('UNRESOLVED '))).toEqual([
+      'UNRESOLVED src/a.ts:2 file has no import or export (add `export {};`)',
+      'UNRESOLVED src/a.ts:3 file has no import or export (add `export {};`)',
+    ]);
+
+    expect(isModuleFile('x.ts', "import * as fs from 'fs';")).toBe(true);
+    expect(isModuleFile('x.ts', 'export {};')).toBe(true);
+    expect(isModuleFile('x.ts', 'export const a = 1;')).toBe(true);
+    expect(isModuleFile('x.ts', 'const a = 1;')).toBe(false);
   });
 
   it('scans src from the repo root, not the current directory', () => {
