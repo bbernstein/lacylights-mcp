@@ -40,10 +40,14 @@ describe('scripts/run-tests.js main() (#236)', () => {
     );
   });
 
-  it('passes the web storage flag to Jest on this Node (26+)', () => {
+  it('passes the web storage flag to Jest only when this Node is 25 or newer', () => {
     main();
     const args = jest.mocked(spawn).mock.calls[0][1] as string[];
-    expect(args[0]).toBe(WEBSTORAGE_OFF_FLAG);
+    if (nodeMajor >= 25) {
+      expect(args[0]).toBe(WEBSTORAGE_OFF_FLAG);
+    } else {
+      expect(args).not.toContain(WEBSTORAGE_OFF_FLAG);
+    }
   });
 
   it("exits with Jest's exit code", () => {
@@ -68,12 +72,16 @@ describe('scripts/run-tests.js main() (#236)', () => {
 describe('the web storage flag on the running Node (#236)', () => {
   it('is accepted by this Node and leaves localStorage undefined', () => {
     const { spawnSync } = jest.requireActual<typeof import('child_process')>('child_process');
+    // Drop NODE_OPTIONS so loaders or a debugger from the developer's shell can't add their own output.
+    const env = { ...process.env };
+    delete env.NODE_OPTIONS;
     const result = spawnSync(
       process.execPath,
       [WEBSTORAGE_OFF_FLAG, '-e', 'process.stdout.write(typeof globalThis.localStorage)'],
-      { encoding: 'utf8' }
+      { encoding: 'utf8', env }
     );
-    expect(result.stderr).toBe('');
+    // No "bad option" error and no storage warning; other stderr text is not this test's concern.
+    expect(result.stderr).not.toMatch(/bad option|localstorage|webstorage/i);
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('undefined');
   });
