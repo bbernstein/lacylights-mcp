@@ -372,6 +372,45 @@ describe('validate-graphql-ops', () => {
     }
   });
 
+  it('reads names inside namespaces and enums the way TypeScript does', () => {
+    const hidden = check(
+      [
+        'namespace O { export const Y = `bogusField`; }',
+        'const X = `id`;',
+        'namespace N1 { import X = O.Y; export const q = `query Q1 { projects { ${X} } }`; }',
+        'enum E1 { X = `bogusField`, Q = `query Q2 { projects { ${X} } }` }',
+        "enum E2 { 'X' = `bogusField`, Q = `query Q3 { projects { ${X} } }` }",
+        'enum E3 { X = `bogusField` }',
+        'enum E3 { Q = `query Q4 { projects { ${X} } }` }',
+        'namespace N2 { export const X = `bogusField`; }',
+        'namespace N2 { export const q = `query Q5 { projects { ${X} } }`; }',
+        'namespace A.B { export const X = `bogusField`; }',
+        'namespace A { export namespace B { export const q = `query Q6 { projects { ${X} } }`; } }',
+      ].join('\n'),
+    );
+    expect(hidden.map((r) => r.op.variants)).toEqual([[], [], [], [], [], []]);
+    for (const r of hidden) expect(r.op.unresolved).toBe('X');
+
+    // Names the namespace or enum does not declare still come from outside.
+    const outer = check(
+      [
+        'const X = `id`;',
+        'namespace Other { export const X = `bogusField`; }',
+        'namespace N { export const q = `query Q1 { projects { ${X} } }`; }',
+        'namespace M { const X = `name`; export const q = `query Q2 { projects { ${X} } }`; }',
+        'enum E { Y = `bogusField`, Q = `query Q3 { projects { ${X} } }` }',
+        'namespace A.B { export const X = `bogusField`; }',
+        'namespace C.B { export const q = `query Q4 { projects { ${X} } }`; }',
+      ].join('\n'),
+    );
+    expect(outer.map((r) => r.op.variants)).toEqual([
+      ['query Q1 { projects { id } }'],
+      ['query Q2 { projects { name } }'],
+      ['query Q3 { projects { id } }'],
+      ['query Q4 { projects { id } }'],
+    ]);
+  });
+
   it('detects an operation that starts with an interpolation', () => {
     const good = check(
       [

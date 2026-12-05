@@ -151,7 +151,11 @@ function bindingInStatements(
       statement.name.text === name
     ) {
       return { kind: 'unresolved' };
-    } else if (isSourceFile && importBinds(statement, name)) {
+    } else if (
+      // `import X = O.Y` also binds X inside a namespace body.
+      (isSourceFile || ts.isImportEqualsDeclaration(statement)) &&
+      importBinds(statement, name)
+    ) {
       return { kind: 'unresolved' };
     }
   }
@@ -169,11 +173,61 @@ function importBinds(statement: ts.Statement, name: string): boolean {
   return bindings.elements.some((e) => e.name.text === name);
 }
 
+/** Every node in the file that passes `test`. */
+function nodesInFile<T extends ts.Node>(file: ts.SourceFile, test: (n: ts.Node) => n is T): T[] {
+  const out: T[] = [];
+  const visit = (n: ts.Node): void => {
+    if (test(n)) out.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(file);
+  return out;
+}
+
+/** The dotted name of the namespace a block belongs to, such as `A.B`. */
+function namespacePath(block: ts.ModuleBlock): string {
+  const parts: string[] = [];
+  for (let n: ts.Node = block.parent; !ts.isSourceFile(n); n = n.parent) {
+    if (ts.isModuleDeclaration(n)) parts.unshift(JSON.stringify(n.name.text));
+  }
+  return parts.join('.');
+}
+
+/** Name of an enum member, when it is written as a plain name or a string. */
+function memberName(member: ts.EnumMember): string | undefined {
+  const name = ts.isComputedPropertyName(member.name) ? member.name.expression : member.name;
+  return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+}
+
 /** The binding of `name` that `scope` itself introduces, if any. */
 function bindingAt(scope: ts.Node, name: string): Binding {
   if (ts.isSourceFile(scope)) return bindingInStatements(scope.statements, name, scope, true);
-  if (ts.isBlock(scope) || ts.isModuleBlock(scope)) {
-    return bindingInStatements(scope.statements, name, scope, false);
+  if (ts.isBlock(scope)) return bindingInStatements(scope.statements, name, scope, false);
+  if (ts.isModuleBlock(scope)) {
+    const own = bindingInStatements(scope.statements, name, scope, false);
+    if (own.kind !== 'none') return own;
+    // Namespace blocks with the same name are merged: what one declares can
+    // be used by name in the others. Never guess which value wins.
+    const path = namespacePath(scope);
+    const merged = nodesInFile(scope.getSourceFile(), ts.isModuleBlock).filter(
+      (other) => other !== scope && namespacePath(other) === path,
+    );
+    for (const other of merged) {
+      if (bindingInStatements(other.statements, name, other, false).kind !== 'none') {
+        return { kind: 'unresolved' };
+      }
+    }
+    return { kind: 'none' };
+  }
+  if (ts.isEnumDeclaration(scope)) {
+    // Inside an enum, its members (from every declaration of that enum) can
+    // be used by name, and they hide anything outside.
+    const enumName = scope.name.text;
+    const sameEnum = nodesInFile(scope.getSourceFile(), ts.isEnumDeclaration).filter(
+      (e) => e.name.text === enumName,
+    );
+    const isMember = sameEnum.some((e) => e.members.some((m) => memberName(m) === name));
+    return isMember ? { kind: 'unresolved' } : { kind: 'none' };
   }
   if (ts.isCaseBlock(scope)) {
     const statements = scope.clauses.flatMap((clause) => [...clause.statements]);
