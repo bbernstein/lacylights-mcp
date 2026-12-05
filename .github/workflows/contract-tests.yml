@@ -7,6 +7,8 @@ on:
       - 'codegen.yml'
       - 'package.json'
       - '.github/workflows/contract-tests.yml'
+      - 'schema/**'
+      - 'scripts/validate-graphql-ops.ts'
   push:
     branches: [main]
 
@@ -68,6 +70,17 @@ jobs:
 
       - name: Install MCP dependencies
         run: npm ci
+
+      - name: Check MCP operations against go main (drift warning)
+        # Not a gate: the required check uses the pinned schema in schema/.
+        # A failure here means go main changed in a way that will break MCP
+        # when the pin is bumped to the next go release.
+        continue-on-error: true
+        run: |
+          npm run validate:graphql -- --schema backend/internal/graphql/schema/schema.graphql || {
+            echo "::warning title=GraphQL drift::MCP operations do not match lacylights-go main. Fix them before bumping schema/ to the next go release."
+            exit 1
+          }
 
       - name: Run GraphQL codegen
         env:

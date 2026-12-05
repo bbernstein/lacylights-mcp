@@ -34,6 +34,15 @@ npm run lint             # Check for linting errors
 npm run lint:fix         # Fix auto-fixable linting errors
 ```
 
+### GraphQL schema
+```bash
+npm run validate:graphql         # Check every GraphQL operation in src/ against schema/lacylights-go.graphql
+npm run schema:update -- <tag>   # Re-pin schema/ to a lacylights-go tag (or 40-char commit); do this with each go release
+```
+- `npm run validate:graphql -- --schema <path>` checks against another schema file (for example a local go checkout).
+- It checks fields, arguments and variable types only, not setting keys or hand-written TypeScript return types.
+- See README "GraphQL schema check" for how to bump the pin.
+
 ## Architecture
 
 ### Directory Structure
@@ -150,6 +159,8 @@ mockFetch.mockResolvedValue({
 | Workflow | File | Purpose |
 |----------|------|---------|
 | CI | `ci.yml` | Tests, lint on PRs |
+| Required Status Checks | `status-checks.yml` | Lint, build, tests, coverage, audit, GraphQL validation (All Checks Passed) |
+| Contract Tests | `contract-tests.yml` | Live go main contract tests + GraphQL drift warning |
 | Release | `release.yml` | Build and publish releases |
 
 ## Configuration

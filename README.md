@@ -654,6 +654,50 @@ src/
 npm test
 ```
 
+### GraphQL schema check
+
+```bash
+npm run validate:graphql
+```
+
+This checks every GraphQL operation in `src/` against a pinned copy of the
+lacylights-go schema in `schema/lacylights-go.graphql`. `schema/SOURCE` records
+which go release (tag and commit) the copy came from, plus its sha256.
+
+- **What it checks:** that every field, argument and variable type used in an
+  operation exists in the go schema.
+- **What it does not check:** setting keys and the hand-written TypeScript
+  return types. The contract tests cover those.
+- **How operations are found:** an operation must be a template string that
+  starts with `query`, `mutation`, `subscription` or `fragment`, or with a
+  `${...}` piece that holds one. Both sides of a `? :` inside `${...}` are
+  checked. A `${...}` piece the check cannot work out is an error, not a skip.
+- **Where it runs:** in CI, as the `Validate GraphQL Operations` job. That job
+  is part of the required `All Checks Passed` check, so a failure blocks merge.
+
+**Bumping the pin.** With each go release in the release train:
+
+1. `npm run schema:update -- <new go tag>` (for example `v0.8.0`).
+2. `npm run validate:graphql`.
+3. Fix any operation it reports.
+4. Commit `schema/` and the fixes together.
+
+**Checking against a local go checkout.** Point the check at another schema
+file:
+
+```bash
+npm run validate:graphql -- --schema <path to go>/internal/graphql/schema/schema.graphql
+```
+
+The contract-tests workflow does the same against go `main`. There it is only a
+warning: it shows early when go `main` has changed in a way that will break
+MCP at the next pin bump, but it does not block merge.
+
+**Ordering note.** The client still uses the deprecated `exportProjectToEos`
+mutation as a fallback for older backends. If a go release removes that
+mutation, remove the fallback first (mcp#204), then bump the pin past that
+release.
+
 ## MCP Directory
 <img width="380" height="200" src="https://glama.ai/mcp/servers/@bbernstein/lacylights-mcp/badge" alt="LacyLights Server MCP server" />
 
