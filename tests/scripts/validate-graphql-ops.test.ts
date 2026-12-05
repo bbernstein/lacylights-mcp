@@ -262,6 +262,24 @@ describe('validate-graphql-ops', () => {
     );
   });
 
+  it('lets a fragment-only document spread a fragment pasted in elsewhere', () => {
+    const src = [
+      'const B = `fragment B on FixtureInstance { id }`;',
+      'const A = `fragment A on Project { fixtures { ...B } }`;',
+      'const Q = `query Q { projects { ...A } } ${A} ${B}`;',
+      'const Missing = `query M { projects { ...A } } ${A}`;',
+      'const Bad = `fragment C on Project { bogusField fixtures { ...B } }`;',
+    ].join('\n');
+    const result = check(src);
+    expect(result.map((r) => r.messages)).toEqual([
+      [[]],
+      [[]],
+      [[]],
+      [['Unknown fragment "B".']],
+      [['Cannot query field "bogusField" on type "Project".']],
+    ]);
+  });
+
   it('fails when no operations are found', () => {
     const root = makeRoot({ 'src/a.ts': 'export const x = 1;\n' });
     const run = runValidation({ rootDir: root });

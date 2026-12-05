@@ -28,6 +28,7 @@ import {
   GraphQLError,
   GraphQLSchema,
   Kind,
+  KnownFragmentNamesRule,
   NoUnusedFragmentsRule,
   parse,
   specifiedRules,
@@ -472,7 +473,15 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
   return operations;
 }
 
-const FRAGMENT_ONLY_RULES = specifiedRules.filter((rule) => rule !== NoUnusedFragmentsRule);
+/**
+ * Rules for a document that holds only fragments. Such a document is never sent
+ * alone: it is pasted into queries with ${...}. So "never used" and "unknown
+ * fragment" (a spread of a fragment pasted into the same query separately) are
+ * not errors here; the query that uses it is checked with every rule.
+ */
+const FRAGMENT_ONLY_RULES = specifiedRules.filter(
+  (rule) => rule !== NoUnusedFragmentsRule && rule !== KnownFragmentNamesRule,
+);
 
 /** GraphQL error messages for one document; [] when it is valid. */
 export function validateDocument(schema: GraphQLSchema, documentText: string): string[] {

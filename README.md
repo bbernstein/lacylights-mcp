@@ -677,6 +677,11 @@ which go release (tag and commit) the copy came from, plus its sha256.
   one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
   `12`). A `${...}` piece the check cannot work out is an error, not a skip.
   So is an operation with more than 1024 variants (`? :` choices multiply).
+- **Fragments:** a template that holds only fragments is never sent on its
+  own; it is pasted into queries with `${...}`. So it is checked without the
+  "fragment is never used" and "unknown fragment" rules (a fragment may spread
+  another fragment that the query pastes in separately). The query that uses
+  it is checked with every rule.
 - **Ordinary text can look like an operation:** a template such as
   `` `query failed: ${err}` `` starts with `query`, so it is checked and
   fails. Start such text with another word (for example `` `Query failed` ``).
@@ -690,6 +695,10 @@ which go release (tag and commit) the copy came from, plus its sha256.
     unless a later line (after a real line break) starts with `query`,
     `mutation`, `subscription` or `fragment` plus a name. Without that, it
     looks just like ordinary text such as `` `${name} query failed` ``.
+- **Tagged templates** (for example `` String.raw`...` ``) are checked as the
+  plain template text. A tag that changes the text can make the check disagree
+  with what is sent (`String.raw` keeps `\n` as two characters). No code in
+  `src/` uses a tag on an operation today.
 - **Where it runs:** in CI, as the `Validate GraphQL Operations` job. That job
   is part of the required `All Checks Passed` check, so a failure blocks merge.
 
