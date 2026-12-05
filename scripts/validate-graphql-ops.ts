@@ -71,14 +71,18 @@ export interface RunResult {
   unresolvedCount: number;
 }
 
-/** A template head that starts an operation (comments before it are allowed). */
-const START = /^\s*(?:#[^\n]*\n\s*)*(query|mutation|subscription|fragment)\b/;
+/**
+ * A template head that starts an operation (comments before it are allowed).
+ * Like GraphQL, commas count as spaces, and a # comment ends at \n, \r\n or a
+ * lone \r.
+ */
+const START = /^[\s,]*(?:#[^\n\r]*(?:\r\n?|\n)[\s,]*)*(query|mutation|subscription|fragment)\b/;
 /**
  * A line after a ${...} piece that starts a named operation. It needs a real
- * newline first: text right after a ${...} on the same line
- * (`${n} query failed`) is not the start of a line.
+ * line break (\n or \r) first: text right after a ${...} on the same line
+ * (`${n} query failed`) is not the start of a line. Commas count as spaces.
  */
-const LATER_START = /\n\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
+const LATER_START = /[\n\r][\s,]*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
 /** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
 const MAX_VARIANTS = 1024;
 /** Files under src/ that can hold operations, and declaration files to skip. */

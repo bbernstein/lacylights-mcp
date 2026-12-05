@@ -670,7 +670,9 @@ which go release (tag and commit) the copy came from, plus its sha256.
 - **What it does not check:** setting keys and the hand-written TypeScript
   return types. The contract tests cover those.
 - **How operations are found:** an operation must be a template string that
-  starts with `query`, `mutation`, `subscription` or `fragment`. The start
+  starts with `query`, `mutation`, `subscription` or `fragment`. Spaces,
+  commas and `#` comment lines before that word are skipped, as GraphQL does
+  (a lone `\r` counts as a line break). The start
   is tested with the `${...}` pieces filled in, up to the first one the check
   cannot work out, so `` `${prefix}query ...` `` counts too. A template also
   counts when a line after a `${...}` piece (after a real line break) starts

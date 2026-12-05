@@ -650,6 +650,30 @@ describe('validate-graphql-ops', () => {
     expect(result[1].op.variants).toEqual([]);
   });
 
+  it('finds an operation after a GraphQL comma or a lone \\r line break', () => {
+    // GraphQL skips commas like spaces, and a lone \r ends a # comment line.
+    const shapes = [
+      'const q = `,query A { projects { nope } }`;',
+      'const q = `# c\\rquery A { projects { nope } }`;',
+      'const q = `\\n , # c\\r , # d\\r\\n,query A { projects { nope } }`;',
+    ];
+    for (const line of shapes) {
+      const src = ['export {};', line].join('\n');
+      const result = check(src);
+      expect({ src, ops: result.length }).toEqual({ src, ops: 1 });
+      expect(result[0].messages[0].join('\n')).toMatch(/Cannot query field "nope"/);
+    }
+
+    // A later line after a ${...} piece the check cannot work out: a lone \r
+    // counts as a line break, and commas before the keyword are skipped.
+    for (const text of ['${frag}\\r  query Q { projects { id } }', '${frag}\\n , query Q { projects { id } }']) {
+      const src = ['function m(frag: string) {', `  return \`${text}\`;`, '}'].join('\n');
+      const result = check(src);
+      expect({ src, ops: result.length }).toEqual({ src, ops: 1 });
+      expect(result[0].op.unresolved).toBe('frag');
+    }
+  });
+
   it('reports an operation with an unknown piece before or after its keyword', () => {
     // An unknown piece inside a leading # comment line: the later query line
     // shows it is an operation, so it is reported, not skipped.
