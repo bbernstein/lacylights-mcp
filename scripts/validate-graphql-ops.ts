@@ -437,6 +437,11 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
 
   const isOperation = (node: ts.TemplateExpression): boolean => {
     if (START.test(node.head.text)) return true;
+    // When every ${...} piece can be worked out, test the joined text: the
+    // keyword may come right after a piece (`${H}query`) or after a # comment
+    // line that holds one (`# ${x}\nquery`).
+    const all = resolver.resolve(node);
+    if (all !== UNRESOLVED && all.some((v) => START.test(v))) return true;
     if (!BLANK_HEAD.test(node.head.text)) return false;
     // Starts with ${...}: an operation when that piece starts one, or when a
     // later literal line starts a named operation.
@@ -567,11 +572,13 @@ function realPath(file: string): string | undefined {
 /**
  * Every source file under <rootDir>/src (sorted), minus declaration files and
  * src/generated/. Symbolic links are followed (tsc follows them too); each real
- * folder is read once, so a link that points back up cannot loop.
+ * folder is read once, so a link that points back up cannot loop, and each
+ * real file is listed once.
  */
 function listSourceFiles(rootDir: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
+  const seenFiles = new Set<string>();
   const generated = realPath(path.join(rootDir, 'src', 'generated'));
   const walk = (relDir: string): void => {
     const real = realPath(path.join(rootDir, relDir));
@@ -601,6 +608,11 @@ function listSourceFiles(rootDir: string): string[] {
       if (isDirectory) {
         walk(rel);
       } else if (isFile && SOURCE_EXT.test(rel) && !DECLARATION_EXT.test(rel)) {
+        // A file reached by two paths (one a link) is read once, under the
+        // first path in scan order, so its operations are not counted twice.
+        const realFile = realPath(path.join(rootDir, rel)) ?? rel;
+        if (seenFiles.has(realFile)) continue;
+        seenFiles.add(realFile);
         out.push(rel);
       }
     }

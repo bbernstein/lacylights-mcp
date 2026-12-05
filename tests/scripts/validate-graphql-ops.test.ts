@@ -465,6 +465,42 @@ describe('validate-graphql-ops', () => {
     expect(laterLine[0].op.variants).toEqual([]);
   });
 
+  it('detects an operation whose keyword shows only once its pieces are joined', () => {
+    const shapes = [
+      ['const N = `looks`;', 'const q = `\\n  # fetch ${N}\\n  query A { projects { nope } }`;'],
+      ['const H = `# generated\\n`;', 'const q = `${H}query A { projects { nope } }`;'],
+      ["const P = '';", 'const q = `${P}query A { projects { nope } }`;'],
+      ['const q = `# ${"x"}\\nquery A { projects { nope } }`;'],
+    ];
+    for (const lines of shapes) {
+      const src = lines.join('\n');
+      const result = check(src);
+      const ops = result.filter((r) => r.op.variants.some((v) => v.includes('nope')));
+      expect({ src, ops: ops.length }).toEqual({ src, ops: 1 });
+      expect(ops[0].messages[0].join('\n')).toMatch(/Cannot query field "nope"/);
+    }
+
+    // Prose whose pieces can all be worked out is still not an operation.
+    const prose = check(['const n = 5;', 'const m = `${n} query failed`;'].join('\n'));
+    expect(prose).toHaveLength(0);
+  });
+
+  it('detects a ${...}-first operation after # comment lines when a later piece is unknown', () => {
+    // The joined text cannot be worked out here, so only the comment-line head
+    // rule can find this operation; it must be reported, not skipped.
+    const result = check(
+      [
+        'const FRAG = `fragment PF on Project { id }`;',
+        'function m(x: string) {',
+        '  return `\\n  # a comment\\n  ${FRAG}\\n  query Q { projects { ...PF ${x} } }`;',
+        '}',
+      ].join('\n'),
+    );
+    expect(result).toHaveLength(2);
+    expect(result[1].op.unresolved).toBe('x');
+    expect(result[1].op.variants).toEqual([]);
+  });
+
   it('ignores template literal types', () => {
     const src = ['type Kind = `query`;', 'type Op = `mutation M { x }` | `fragment`;'].join('\n');
     expect(extractOperations('src/x.ts', src)).toHaveLength(0);
@@ -641,6 +677,38 @@ describe('validate-graphql-ops', () => {
       .filter((l) => l.startsWith('INVALID '))
       .map((l) => l.split(' ')[1].split(':')[0]);
     expect(invalidFiles).toEqual(['src/linked-dir/inner.ts', 'src/linked-file.ts']);
+  });
+
+  it('reads a file reached by a symbolic link and by its own path only once', () => {
+    const bad = 'export const q = `query Bad { projects { bogusField } }`;\n';
+    const root = makeRoot({ 'src/a.ts': bad });
+    fs.symlinkSync(path.join(root, 'src', 'a.ts'), path.join(root, 'src', 'b.ts'));
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.operationCount).toBe(1);
+    expect(run.invalidCount).toBe(1);
+    const invalidFiles = run.lines
+      .filter((l) => l.startsWith('INVALID '))
+      .map((l) => l.split(' ')[1].split(':')[0]);
+    expect(invalidFiles).toEqual(['src/a.ts']);
+  });
+
+  it('reads each real folder once, even through a link that points back up', () => {
+    const root = makeRoot({ 'src/ok.ts': VALID_OP_SRC });
+    fs.symlinkSync(path.join(root, 'src'), path.join(root, 'src', 'loop'));
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const realFs = require('fs') as typeof fs;
+    const readdir = jest.spyOn(realFs, 'readdirSync');
+    try {
+      const run = runValidation({ rootDir: root });
+      expect(run.operationCount).toBe(1);
+      const srcReads = readdir.mock.calls.filter(
+        ([dir]) => String(dir) === fs.realpathSync(path.join(root, 'src')),
+      );
+      expect(srcReads).toHaveLength(1);
+    } finally {
+      readdir.mockRestore();
+    }
   });
 
   it('main accepts --schema with a space or =', () => {

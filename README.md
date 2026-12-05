@@ -671,7 +671,9 @@ which go release (tag and commit) the copy came from, plus its sha256.
   return types. The contract tests cover those.
 - **How operations are found:** an operation must be a template string that
   starts with `query`, `mutation`, `subscription` or `fragment`, or with a
-  `${...}` piece that holds one. A `${...}` piece can be a string, number or
+  `${...}` piece that holds one. When every `${...}` piece can be worked out,
+  the joined text is tested the same way, so `` `${prefix}query ...` `` counts
+  too. A `${...}` piece can be a string, number or
   `true`/`false` value, or a constant in the same file that holds one. Both
   sides of a `? :` inside `${...}` are checked. `+` is worked out only when
   one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
