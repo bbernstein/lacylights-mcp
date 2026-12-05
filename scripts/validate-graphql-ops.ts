@@ -74,9 +74,11 @@ export interface RunResult {
 /**
  * A template head that starts an operation (comments before it are allowed).
  * Like GraphQL, commas count as spaces, and a # comment ends at \n, \r\n or a
- * lone \r.
+ * lone \r. Each line break can match only one way (`\r(?!\n)`): if `\r\n` could
+ * also match as `\r` plus a space, a failed match would retry every mix, and
+ * time doubles with each comment line.
  */
-const START = /^[\s,]*(?:#[^\n\r]*(?:\r\n?|\n)[\s,]*)*(query|mutation|subscription|fragment)\b/;
+const START = /^[\s,]*(?:#[^\n\r]*(?:\r\n|\r(?!\n)|\n)[\s,]*)*(query|mutation|subscription|fragment)\b/;
 /**
  * A line after a ${...} piece that starts a named operation. It needs a real
  * line break (\n or \r) first: text right after a ${...} on the same line

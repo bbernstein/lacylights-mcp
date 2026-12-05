@@ -700,6 +700,26 @@ describe('validate-graphql-ops', () => {
     }
   });
 
+  it('stays fast on many # comment lines that end in \\r\\n', () => {
+    // Each \r\n must match only one way, or a failed match retries every mix
+    // and time doubles per line (26 lines took seconds before the fix).
+    const shapes = [
+      `export {};\nconst t = \`${'# note\\r\\n'.repeat(26)}done\`;`,
+      `export {};\nconst N = '\\r\\n';\nconst t = \`${'# note${N}'.repeat(26)}done\`;`,
+    ];
+    for (const src of shapes) {
+      const started = Date.now();
+      const result = check(src);
+      const ms = Date.now() - started;
+      expect({ src, ops: result.length, slow: ms > 1000 }).toEqual({ src, ops: 0, slow: false });
+    }
+
+    // Still an operation after \r\n and lone \r comment lines.
+    const found = check('export {};\nconst q = `# a\\r\\n# b\\rquery A { projects { nope } }`;');
+    expect(found).toHaveLength(1);
+    expect(found[0].messages[0].join('\n')).toMatch(/Cannot query field "nope"/);
+  });
+
   it('reports an operation with an unknown piece before or after its keyword', () => {
     // An unknown piece inside a leading # comment line: the later query line
     // shows it is an operation, so it is reported, not skipped.
