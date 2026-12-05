@@ -654,6 +654,113 @@ src/
 npm test
 ```
 
+### GraphQL schema check
+
+```bash
+npm run validate:graphql
+```
+
+This checks every GraphQL operation in `src/` (`.ts`, `.tsx`, `.mts`, `.cts`,
+`.js`, `.jsx`, `.mjs` and `.cjs` files) against a pinned copy of the
+lacylights-go schema in `schema/lacylights-go.graphql`. It skips
+`src/generated/` (codegen output) and type-only `.d.ts`, `.d.mts` and `.d.cts`
+files, so do not put hand-written operations there. `schema/SOURCE` records
+which go release (tag and commit) the copy came from, plus its sha256.
+
+- **What it checks:** every operation must pass the standard GraphQL
+  validation rules against the go schema. For example, every field, argument
+  and variable type must exist, every variable must be declared and used, and
+  every fragment must be known (see "Fragments" below for one exception).
+- **What it does not check:** setting keys and the hand-written TypeScript
+  return types. The contract tests cover those.
+- **How operations are found:** an operation must be a template string that
+  starts with `query`, `mutation`, `subscription` or `fragment`. Spaces,
+  commas and `#` comment lines before that word are skipped, as GraphQL does
+  (a lone `\r` counts as a line break). The start
+  is tested with the `${...}` pieces filled in, up to the first one the check
+  cannot work out, so `` `${prefix}query ...` `` counts too. A template with
+  a `${...}` piece also counts when any line after its first line (after a
+  real line break, before or after the piece) starts with one of those words
+  plus a name, as in
+  `` `# fetch ${id}\n query A { ... }` ``. For this, the pieces it can work
+  out are filled in, even after one it cannot, so the line break or the word
+  may come from a constant. A `${...}` piece can be a string,
+  number or `true`/`false` value, or a constant in the same file that holds
+  one (not a `declare const`, which has no value when the code runs). Both
+  sides of a `? :` inside `${...}` are checked. Each `? :` is treated on its
+  own, so two that test the same condition are still mixed every way, and a
+  mix the code can never send can fail. Put choices that go together in one
+  `? :`. `+` is worked out only when
+  one side is a string (`1 + 2` is an error, because JavaScript gives `3`, not
+  `12`). A `${...}` piece the check cannot work out is an error, not a skip.
+  So is an operation with more than 1024 variants (`? :` choices multiply).
+- **Files with no import or export:** such a file is a global script, and
+  other script files can change its names. So every operation in it is an
+  error; add `export {};` to the file. A `.js` file that only uses `require`
+  counts as a script too. `.mts`, `.cts`, `.mjs` and `.cjs` files are always
+  modules. Every file in `src/` is a module today.
+- **Fragments:** a template that holds only fragments is never sent on its
+  own; it is pasted into queries with `${...}`. So it is checked without the
+  "fragment is never used" and "unknown fragment" rules (a fragment may spread
+  another fragment that the query pastes in separately). The query that uses
+  it is checked with every rule.
+- **Namespaces:** inside `namespace A.B { }`, names that any
+  `namespace A { }` block in the same file declares hide outer ones, as in
+  TypeScript, so a `${...}` that uses such a name is an error, not a guess.
+- **Ordinary text can look like an operation:** a template such as
+  `` `query failed: ${err}` `` starts with `query`, so it is checked and
+  fails. Start such text with another word (for example `` `Query failed` ``).
+  The same goes for a piece of an operation kept in its own template, such as
+  `` `query A($id: ID!)` `` pasted into another template: it is checked alone
+  and fails. Keep each operation in one template (fragments are fine). Test
+  files under `src/` are scanned too, because `tsc` builds them; keep a
+  deliberately wrong query in `tests/`. The check is strict on purpose: a
+  missed operation is worse than a false alarm.
+- **What it cannot find** (no code in `src/` does any of these today):
+  - plain `'...'` or `"..."` strings, and strings built with `+` outside a
+    template;
+  - anonymous `{ ... }` shorthand operations;
+  - a template whose keyword comes only after a `${...}` piece the check
+    cannot work out, unless a later line (after a real line break) starts
+    with `query`, `mutation`, `subscription` or `fragment` plus a name.
+    Without that, it looks just like ordinary text such as
+    `` `${name} query failed` ``.
+- **Tagged templates** (for example `` String.raw`...` ``) are checked as the
+  plain template text. A tag that changes the text can make the check disagree
+  with what is sent (`String.raw` keeps `\n` as two characters). No code in
+  `src/` uses a tag on an operation today.
+- **Where it runs:** in CI, as the `Validate GraphQL Operations` job. That job
+  is part of the required `All Checks Passed` check, so a failure blocks merge.
+
+**Bumping the pin.** With each go release in the release train:
+
+1. `npm run schema:update -- <new go tag>` (for example `v0.8.0`).
+2. `npm run validate:graphql`.
+3. Fix any operation it reports.
+4. Commit `schema/` and the fixes together.
+
+**Checking against a local go checkout.** Point the check at another schema
+file:
+
+```bash
+npm run validate:graphql -- --schema <path to go>/internal/graphql/schema/schema.graphql
+```
+
+`npm run` always runs from the repo root, so a relative `<path to go>` is
+relative to the repo root, not to the folder you are in.
+
+The contract-tests workflow does the same against go `main`. It runs only on
+MCP pull requests that change the paths it watches (such as `src/` or
+`schema/`) and on pushes to MCP `main`. A change on go `main` by itself does
+not start it. There it is only a warning, not a merge block: if it fails, go
+`main` has changed in a way that will break MCP at the next pin bump. The
+pin-bump steps above still catch any break when the pin moves.
+
+**Ordering note.** The client still uses the deprecated `exportProjectToEos`
+mutation as a fallback for older backends. If a go release removes that
+mutation, remove the fallback first (mcp#204), then bump the pin past that
+release.
+
 ## MCP Directory
 <img width="380" height="200" src="https://glama.ai/mcp/servers/@bbernstein/lacylights-mcp/badge" alt="LacyLights Server MCP server" />
 

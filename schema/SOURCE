@@ -1,0 +1,5 @@
+repo=bbernstein/lacylights-go
+path=internal/graphql/schema/schema.graphql
+tag=v0.7.0
+commit=912140fd918ead1fa75791138df1e5af104328b0
+sha256=0e0ad68df6bac44a092905582ee796dbf8aba8c235c3a4caa4188661dd2be407
