@@ -140,6 +140,10 @@ function bindingInStatements(
           if (decl.name.text !== name) continue;
           const kind = declarationKind(list);
           if (kind === 'other') return { kind: 'unresolved' };
+          // `declare const X = ...` emits no code: at run time X is some other
+          // global, not this value. (A `declare` block cannot hold a template
+          // with `${...}`, and a plain block merged with one is already unresolved.)
+          if (hasDeclare(statement)) return { kind: 'unresolved' };
           return { kind, decl, scope };
         }
         if (bindingNames(decl.name).includes(name)) return { kind: 'unresolved' };
@@ -200,6 +204,11 @@ function namespacePath(block: ts.ModuleBlock): string {
 function memberName(member: ts.EnumMember): string | undefined {
   const name = ts.isComputedPropertyName(member.name) ? member.name.expression : member.name;
   return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+}
+
+/** True when a statement is written with `declare`. */
+function hasDeclare(statement: ts.VariableStatement): boolean {
+  return (statement.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.DeclareKeyword);
 }
 
 /** True when the variable statement that holds `decl` has `export`. */

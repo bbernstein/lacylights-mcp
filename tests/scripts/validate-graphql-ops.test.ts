@@ -494,6 +494,33 @@ describe('validate-graphql-ops', () => {
     ]);
   });
 
+  it('does not trust a declare const', () => {
+    // `declare` emits no code, so at run time the name is some other global.
+    const ambient = check(
+      [
+        'export {};',
+        "declare const X: 'id';",
+        "declare const Y = 'id';",
+        "declare let Z: 'id';",
+        "declare namespace N { const W = 'id'; }",
+        'export const q1 = `query Q1 { projects { ${Y} } }`;',
+        'export const q2 = `query Q2 { projects { ${Z} } }`;',
+        'namespace N { export const q3 = `query Q3 { projects { ${W} } }`; }',
+        'export const q4 = `query Q4 { projects { ${X} } }`;',
+      ].join('\n'),
+    );
+    expect(ambient.map((r) => r.op.variants)).toEqual([[], [], [], []]);
+    expect(ambient.map((r) => r.op.unresolved)).toEqual(['Y', 'Z', 'W', 'X']);
+
+    // A plain const next to them still resolves.
+    const plain = check(
+      ['export {};', "const Y = 'id';", 'export const q = `query Q { projects { ${Y} } }`;'].join(
+        '\n',
+      ),
+    );
+    expect(plain.map((r) => r.op.variants)).toEqual([['query Q { projects { id } }']]);
+  });
+
   it('detects an operation that starts with an interpolation', () => {
     const good = check(
       [
