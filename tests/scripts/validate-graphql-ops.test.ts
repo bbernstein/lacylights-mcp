@@ -601,6 +601,30 @@ describe('validate-graphql-ops', () => {
     ]);
   });
 
+  it('follows symbolic links in src without looping or reading src/generated', () => {
+    const bad = 'export const q = `query Bad { projects { bogusField } }`;\n';
+    const root = makeRoot({
+      'src/ok.ts': VALID_OP_SRC,
+      'src/generated/g.ts': bad,
+      'outside/file.ts': bad,
+      'outside/dir/inner.ts': bad,
+    });
+    const link = (target: string, rel: string): void =>
+      fs.symlinkSync(target, path.join(root, rel));
+    link(path.join(root, 'outside', 'file.ts'), 'src/linked-file.ts');
+    link(path.join(root, 'outside', 'dir'), 'src/linked-dir');
+    link(path.join(root, 'src'), 'src/loop'); // points back up: must not loop
+    link(path.join(root, 'src', 'generated'), 'src/gen-link'); // generated stays skipped
+    link(path.join(root, 'missing.ts'), 'src/broken.ts'); // broken link: nothing to read
+    const run = runValidation({ rootDir: root });
+    expect(run.exitCode).toBe(1);
+    expect(run.operationCount).toBe(3);
+    const invalidFiles = run.lines
+      .filter((l) => l.startsWith('INVALID '))
+      .map((l) => l.split(' ')[1].split(':')[0]);
+    expect(invalidFiles).toEqual(['src/linked-dir/inner.ts', 'src/linked-file.ts']);
+  });
+
   it('main accepts --schema with a space or =', () => {
     expect(main(['--schema', repoSchema])).toBe(0);
     expect(main(['--schema=' + repoSchema])).toBe(0);

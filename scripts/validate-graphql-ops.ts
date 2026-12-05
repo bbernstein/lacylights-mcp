@@ -5,7 +5,7 @@
  * How it works:
  * 1. Read every TypeScript or JavaScript file under src/ (.ts .tsx .mts .cts
  *    .js .jsx .mjs .cjs; not .d.ts/.d.mts/.d.cts, not src/generated/) with
- *    the TypeScript parser.
+ *    the TypeScript parser. Symbolic links are followed.
  * 2. Find template strings that start with query, mutation, subscription or
  *    fragment (or that start with ${...} and contain one of those later).
  * 3. Fill in each ${...} piece only when its text can be proven: string
@@ -546,22 +546,52 @@ export function checkSchemaSource(
   return { source };
 }
 
-/** Every source file under <rootDir>/src (sorted), minus declaration files and src/generated/. */
+/** The real path of `file` (symbolic links followed), or undefined if it does not exist. */
+function realPath(file: string): string | undefined {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Every source file under <rootDir>/src (sorted), minus declaration files and
+ * src/generated/. Symbolic links are followed (tsc follows them too); each real
+ * folder is read once, so a link that points back up cannot loop.
+ */
 function listSourceFiles(rootDir: string): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
+  const generated = realPath(path.join(rootDir, 'src', 'generated'));
   const walk = (relDir: string): void => {
+    const real = realPath(path.join(rootDir, relDir));
+    if (real === undefined || real === generated || seen.has(real)) return;
+    seen.add(real);
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(path.join(rootDir, relDir), { withFileTypes: true });
+      entries = fs.readdirSync(real, { withFileTypes: true });
     } catch {
-      return; // no src/ folder: reported as "no operations found"
+      return; // not a readable folder
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const rel = `${relDir}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (rel !== 'src/generated') walk(rel);
-      } else if (entry.isFile() && SOURCE_EXT.test(rel) && !DECLARATION_EXT.test(rel)) {
+      let isDirectory = entry.isDirectory();
+      let isFile = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        let target: fs.Stats;
+        try {
+          target = fs.statSync(path.join(rootDir, rel));
+        } catch {
+          continue; // broken link: there is no file to read
+        }
+        isDirectory = target.isDirectory();
+        isFile = target.isFile();
+      }
+      if (isDirectory) {
+        walk(rel);
+      } else if (isFile && SOURCE_EXT.test(rel) && !DECLARATION_EXT.test(rel)) {
         out.push(rel);
       }
     }
