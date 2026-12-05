@@ -1,0 +1,3 @@
+# The pinned schema must stay byte-for-byte equal to the go file, so its
+# sha256 matches schema/SOURCE. Never convert line endings here.
+schema/** -text

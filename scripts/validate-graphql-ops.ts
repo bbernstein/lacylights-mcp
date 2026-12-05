@@ -64,6 +64,8 @@ export interface RunResult {
 const START = /^\s*(?:#[^\n]*\n\s*)*(query|mutation|subscription|fragment)\b/;
 /** A later line in a ${...}-first template that starts a named operation. */
 const LATER_START = /(?:^|\n)\s*(query|mutation|subscription|fragment)\s+[_A-Za-z]/;
+/** A template head with nothing but whitespace and # comment lines before a ${...}. */
+const BLANK_HEAD = /^\s*(?:#[^\n]*\n\s*)*$/;
 /** Safety cap so many conditionals in one operation can't explode; over it is UNRESOLVED. */
 const MAX_VARIANTS = 1024;
 
@@ -188,7 +190,16 @@ function bindingAt(scope: ts.Node, name: string): Binding {
 /** True when `node` (an assignment target) mentions an identifier called `name`. */
 function targetMentions(node: ts.Node, name: string): boolean {
   if (ts.isIdentifier(node)) return node.text === name;
-  if (ts.isParenthesizedExpression(node)) return targetMentions(node.expression, name);
+  // `(x)`, `x!`, `x as T`, `<T>x` and `x satisfies T` still write to x.
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  ) {
+    return targetMentions(node.expression, name);
+  }
   if (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) {
     // Destructuring assignment: any identifier with that name inside counts
     // (conservative: a default value or computed key also counts).
@@ -353,7 +364,7 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
 
   const isOperation = (node: ts.TemplateExpression): boolean => {
     if (START.test(node.head.text)) return true;
-    if (!/^\s*$/.test(node.head.text)) return false;
+    if (!BLANK_HEAD.test(node.head.text)) return false;
     // Starts with ${...}: an operation when that piece starts one, or when a
     // later literal line starts a named operation.
     const first = resolver.resolve(node.templateSpans[0].expression);
@@ -562,7 +573,9 @@ const USAGE = [
   '',
   'Checks every GraphQL operation in src/ against schema/lacylights-go.graphql',
   '(after checking its sha256 against schema/SOURCE), or against <path> when',
-  '--schema is given (a relative path is resolved from the current folder).',
+  '--schema is given. A relative path is resolved from the folder the command',
+  'runs in. npm run always runs from the repo root, so with npm run give a path',
+  'relative to the repo root, or an absolute path.',
 ].join('\n');
 
 /** CLI entry. argv = process.argv.slice(2). Prints results and returns the exit code. */

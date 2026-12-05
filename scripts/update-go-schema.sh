@@ -8,8 +8,16 @@
 #   schema/lacylights-go.graphql  a byte-for-byte copy of that file
 #   schema/SOURCE                 where it came from (repo, path, tag, commit, sha256)
 # An annotated tag is recorded as the commit it points to, not the tag object.
-# Both files are replaced only after the download and hash have succeeded, so
-# a typo or network error leaves the existing pin untouched.
+# Nothing is replaced until the download and hash have succeeded, so a typo or
+# network error leaves the existing pin untouched. The two files are then moved
+# into place one after the other (not as one step). If something stops the
+# script between the two moves, the sha256 check in npm run validate:graphql
+# reports the mismatch; run this script again to fix it.
+#
+# This copies only schema.graphql. lacylights-go's gqlgen.yml loads every
+# internal/graphql/schema/*.graphql file, but today that folder holds just this
+# one. If go ever splits its schema into more files, this script must download
+# all of them.
 #
 # Optional environment variables (used by the offline tests):
 #   GO_SCHEMA_REPO_URL  git URL passed to `git ls-remote`

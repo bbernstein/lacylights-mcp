@@ -395,6 +395,33 @@ describe('validate-graphql-ops', () => {
     expect(ops[0].variants).toEqual([]);
   });
 
+  it('reports a let written through a TypeScript-only wrapper as unresolved', () => {
+    const writes = ['sel! = `bogus`;', '(sel as string) = `bogus`;', '(<string>sel) = `bogus`;'];
+    writes.push('(sel satisfies string) = `bogus`;');
+    for (const write of writes) {
+      const result = check(
+        ['let sel = `id`;', write, 'const q = `query Q { projects { ${sel} } }`;'].join('\n'),
+      );
+      expect({ write, ops: result.length }).toEqual({ write, ops: 1 });
+      expect({ write, unresolved: result[0].op.unresolved }).toEqual({ write, unresolved: 'sel' });
+      expect(result[0].op.variants).toEqual([]);
+    }
+  });
+
+  it('detects a ${...}-first operation after # comment lines', () => {
+    const result = check(
+      [
+        'const FRAG = `fragment PF on Project { id }`;',
+        'const q = `\\n  # a comment\\n  ${FRAG}\\n  query Q { projects { ...PF bogusField } }`;',
+      ].join('\n'),
+    );
+    expect(result).toHaveLength(2);
+    expect(result[1].op.variants).toHaveLength(1);
+    expect(result[1].messages[0].join('\n')).toContain(
+      'Cannot query field "bogusField" on type "Project"',
+    );
+  });
+
   it('main accepts --schema with a space or =', () => {
     expect(main(['--schema', repoSchema])).toBe(0);
     expect(main(['--schema=' + repoSchema])).toBe(0);
