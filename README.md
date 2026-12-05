@@ -670,8 +670,15 @@ which go release (tag and commit) the copy came from, plus its sha256.
   return types. The contract tests cover those.
 - **How operations are found:** an operation must be a template string that
   starts with `query`, `mutation`, `subscription` or `fragment`, or with a
-  `${...}` piece that holds one. Both sides of a `? :` inside `${...}` are
-  checked. A `${...}` piece the check cannot work out is an error, not a skip.
+  `${...}` piece that holds one. A `${...}` piece can be a string, number or
+  `true`/`false` value, or a constant in the same file that holds one. Both
+  sides of a `? :` inside `${...}` are checked. A `${...}` piece the check
+  cannot work out is an error, not a skip.
+- **Ordinary text can look like an operation:** a template such as
+  `` `query failed: ${err}` `` starts with `query`, so it is checked and
+  fails. Start such text with another word (for example `` `Query failed` ``).
+  The check is strict on purpose: a missed operation is worse than a false
+  alarm.
 - **What it cannot find** (no code in `src/` does any of these today):
   - plain `'...'` or `"..."` strings, and strings built with `+` outside a
     template;

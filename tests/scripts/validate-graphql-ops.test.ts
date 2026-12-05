@@ -454,6 +454,29 @@ describe('validate-graphql-ops', () => {
     expect(extractOperations('src/x.ts', 'const k = `query`;')).toHaveLength(1);
   });
 
+  it('resolves number and boolean constants', () => {
+    const src = [
+      'const PAGE = 50;',
+      'const BACK = -2;',
+      'const ON = true;',
+      'const OFF = false;',
+      'const q = `query Q { a(n: ${PAGE}, m: ${BACK}, b: ${ON}, c: ${OFF}, d: ${0x10}, e: ${1.50}) }`;',
+    ].join('\n');
+    const [op] = extractOperations('src/x.ts', src);
+    expect(op.unresolved).toBeUndefined();
+    // Same text JavaScript would produce for these values.
+    expect(op.variants).toEqual(['query Q { a(n: 50, m: -2, b: true, c: false, d: 16, e: 1.5) }']);
+
+    // Only literal numbers and true/false are known; anything else stays unresolved.
+    for (const piece of ['-x', '~1', '!ON', "-'a'", 'PAGE * 2']) {
+      const [other] = extractOperations(
+        'src/x.ts',
+        `const ON = true; const PAGE = 5; function f(x: number) { return \`query Q { a(n: \${${piece}}) }\`; }`,
+      );
+      expect(other.unresolved).toBe(piece);
+    }
+  });
+
   it('main accepts --schema with a space or =', () => {
     expect(main(['--schema', repoSchema])).toBe(0);
     expect(main(['--schema=' + repoSchema])).toBe(0);

@@ -54,6 +54,12 @@ ref="$1"
 sha_re='^[0-9a-f]{40}$'
 sha256_re='^[0-9a-f]{64}$'
 tag_re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+hex_re='^[0-9A-Fa-f]+$'
+
+# Git commit ids are lowercase; accept a full id typed in uppercase too.
+if [[ "$ref" =~ $hex_re ]] && [ "${#ref}" -eq 40 ]; then
+  ref="$(printf '%s' "$ref" | tr 'A-F' 'a-f')"
+fi
 
 if [[ "$ref" =~ $sha_re ]]; then
   commit="$ref"
@@ -70,7 +76,11 @@ elif [[ "$ref" =~ $tag_re ]]; then
   if [ -z "$commit" ]; then
     commit="$(printf '%s\n' "$remote_refs" | awk -v r="refs/tags/${tag}" '$2 == r { print $1; exit }')"
   fi
-  [ -n "$commit" ] || fail "unknown tag: ${tag}"
+  if [ -z "$commit" ]; then
+    # A short commit id looks like a tag name; say how to pin a commit.
+    [[ "$tag" =~ $hex_re ]] && fail "unknown tag: ${tag} (to pin a commit, give its full 40-character id)"
+    fail "unknown tag: ${tag}"
+  fi
   [[ "$commit" =~ $sha_re ]] || fail "unexpected commit id for tag ${tag}: ${commit}"
 else
   usage

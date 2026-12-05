@@ -274,6 +274,12 @@ function collectVarNames(sourceFile: ts.SourceFile): Set<string> {
   return names;
 }
 
+/** Template text of a numeric literal (times `sign`), or UNRESOLVED if not finite. */
+function numberText(literal: string, sign: 1 | -1): Resolved {
+  const value = sign * Number(literal);
+  return Number.isFinite(value) ? [String(value)] : UNRESOLVED;
+}
+
 /** Cartesian concatenation of two lists of strings, or UNRESOLVED if too big. */
 function combine(left: string[], right: string[]): Resolved {
   if (left.length * right.length > MAX_VARIANTS) return UNRESOLVED;
@@ -293,6 +299,17 @@ class Resolver {
 
   resolve(expr: ts.Expression): Resolved {
     if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text];
+    // Numbers and true/false become the same text JavaScript puts in a template.
+    if (ts.isNumericLiteral(expr)) return numberText(expr.text, 1);
+    if (
+      ts.isPrefixUnaryExpression(expr) &&
+      expr.operator === ts.SyntaxKind.MinusToken &&
+      ts.isNumericLiteral(expr.operand)
+    ) {
+      return numberText(expr.operand.text, -1);
+    }
+    if (expr.kind === ts.SyntaxKind.TrueKeyword) return ['true'];
+    if (expr.kind === ts.SyntaxKind.FalseKeyword) return ['false'];
     if (ts.isTemplateExpression(expr)) return this.resolveTemplate(expr).values;
     if (
       ts.isParenthesizedExpression(expr) ||

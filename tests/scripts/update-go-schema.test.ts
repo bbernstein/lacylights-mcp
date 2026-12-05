@@ -193,6 +193,24 @@ describe('scripts/update-go-schema.sh', () => {
     expectUnchanged(out);
   });
 
+  it('accepts an uppercase commit id and explains a short one', () => {
+    const upper = freshOutDir();
+    const r = runScript([commit.toUpperCase()], upper);
+    expect(r.status).toBe(0);
+    expect(fs.readFileSync(path.join(upper, 'SOURCE'), 'utf8')).toBe(expectedSource(''));
+
+    const out = prefilledOutDir();
+    const short = runScript([commit.slice(0, 7)], out);
+    expect(short.status).toBe(1);
+    expect(short.stderr).toContain(`unknown tag: ${commit.slice(0, 7)}`);
+    expect(short.stderr).toContain('full 40-character');
+    expectUnchanged(out);
+
+    // A tag that is not all hex gets no commit hint.
+    const missing = runScript(['v0.0.0-missing'], out);
+    expect(missing.stderr).not.toContain('40-character');
+  });
+
   it('rejects a missing or extra argument', () => {
     const out = prefilledOutDir();
     const none = runScript([], out);
