@@ -8,8 +8,9 @@
  *    the TypeScript parser. Symbolic links are followed.
  * 2. Find template strings that start with query, mutation, subscription or
  *    fragment. The start is tested after filling in the ${...} pieces that can
- *    be worked out, up to the first one that cannot. A template also counts
- *    when a line after a ${...} piece starts a named operation.
+ *    be worked out, up to the first one that cannot. A template with a
+ *    ${...} piece also counts when any line after its first line (before or
+ *    after the piece) starts a named operation.
  * 3. Fill in each ${...} piece only when its text can be proven: string
  *    constants found by normal scope rules, let variables that are never
  *    written again, number and true/false literals, both sides of a ? :
@@ -80,7 +81,8 @@ export interface RunResult {
  */
 const START = /^[\s,]*(?:#[^\n\r]*(?:\r\n|\r(?!\n)|\n)[\s,]*)*(query|mutation|subscription|fragment)\b/;
 /**
- * A line after a ${...} piece that starts a named operation. It needs a real
+ * A line that starts a named operation, anywhere after the first line of a
+ * template with a ${...} piece (before or after the piece). It needs a real
  * line break (\n or \r) first: text right after a ${...} on the same line
  * (`${n} query failed`) is not the start of a line. Commas count as spaces.
  */
@@ -595,8 +597,9 @@ export function extractOperations(file: string, sourceText: string): ExtractedOp
     // (`${H}query`) or after a # comment line that holds one (`# ${x}\nquery`).
     const { known } = resolver.resolveTemplate(node);
     if (known.some((v) => START.test(v))) return true;
-    // A line after a ${...} piece that starts a named operation also counts,
-    // even when that piece cannot be worked out (`# fetch ${id}\n query A`).
+    // Any later line (before or after a ${...} piece) that starts a named
+    // operation also counts, even when a piece cannot be worked out
+    // (`# fetch ${id}\n query A`).
     // The pieces that can be worked out are filled in first: the line break or
     // the keyword may come from a constant (`# fetch ${id}\n${KW} A`). Too
     // many texts to try counts as an operation.

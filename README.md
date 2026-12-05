@@ -678,9 +678,10 @@ which go release (tag and commit) the copy came from, plus its sha256.
   commas and `#` comment lines before that word are skipped, as GraphQL does
   (a lone `\r` counts as a line break). The start
   is tested with the `${...}` pieces filled in, up to the first one the check
-  cannot work out, so `` `${prefix}query ...` `` counts too. A template also
-  counts when a line after a `${...}` piece (after a real line break) starts
-  with one of those words plus a name, as in
+  cannot work out, so `` `${prefix}query ...` `` counts too. A template with
+  a `${...}` piece also counts when any line after its first line (after a
+  real line break, before or after the piece) starts with one of those words
+  plus a name, as in
   `` `# fetch ${id}\n query A { ... }` ``. For this, the pieces it can work
   out are filled in, even after one it cannot, so the line break or the word
   may come from a constant. A `${...}` piece can be a string,
