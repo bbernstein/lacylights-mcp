@@ -662,7 +662,9 @@ npm run validate:graphql
 
 This checks every GraphQL operation in `src/` (`.ts`, `.tsx`, `.mts`, `.cts`,
 `.js`, `.jsx`, `.mjs` and `.cjs` files) against a pinned copy of the
-lacylights-go schema in `schema/lacylights-go.graphql`. `schema/SOURCE` records
+lacylights-go schema in `schema/lacylights-go.graphql`. It skips
+`src/generated/` (codegen output) and type-only `.d.ts`, `.d.mts` and `.d.cts`
+files, so do not put hand-written operations there. `schema/SOURCE` records
 which go release (tag and commit) the copy came from, plus its sha256.
 
 - **What it checks:** that every field, argument and variable type used in an

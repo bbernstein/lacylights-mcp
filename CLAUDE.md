@@ -36,7 +36,7 @@ npm run lint:fix         # Fix auto-fixable linting errors
 
 ### GraphQL schema
 ```bash
-npm run validate:graphql         # Check every GraphQL operation in src/ against schema/lacylights-go.graphql
+npm run validate:graphql         # Check every GraphQL operation in src/ (not src/generated/ or .d.ts) against schema/lacylights-go.graphql
 npm run schema:update -- <tag>   # Re-pin schema/ to a lacylights-go tag (or 40-char commit); do this with each go release
 ```
 - `npm run validate:graphql -- --schema <path>` checks against another schema file (for example a local go checkout).
