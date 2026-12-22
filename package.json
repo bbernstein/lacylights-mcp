@@ -31,7 +31,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "cross-fetch": "^4.1.0",
     "fflate": "^0.8.3",
-    "graphql": "^16.14.1",
+    "graphql": "^17.1.0",
     "node-machine-id": "^1.1.12",
     "openai": "^7.62.0",
     "zod": "^4.6.7"
