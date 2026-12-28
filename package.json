@@ -27,7 +27,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@apollo/client": "^4.3.8",
+    "@apollo/client": "^4.3.12",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "cross-fetch": "^4.1.0",
     "fflate": "^0.8.3",
